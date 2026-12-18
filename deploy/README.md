@@ -71,8 +71,10 @@ all traffic for each existing service. A failed lookup or split traffic stops
 the release. A new service has no automatic rollback target.
 
 [Cloud Run retains traffic assignments after a rollback](https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration).
-For each service, the workflow checks the expected image and ready revision,
-promotes that named revision and confirms it receives all traffic before
+For each service, the workflow reads the latest created revision and checks
+its service identity, image digest and Ready condition directly. It waits up
+to 20 checks for pending readiness, even when the old revision still serves
+all traffic. It promotes the verified revision and confirms it receives all traffic before
 testing the web origin. Each smoke request has a deadline. The checks cover
 the page, random-bot match creation, a legal move, a same-browser reload of the updated state, all five cues, solver availability and
 a seeded match using the posterior.

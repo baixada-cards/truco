@@ -26,6 +26,28 @@ gcloud() {
       if [[ "$SCENARIO" == failed-server && "$3" == server ]]; then return 7; fi
       touch "$RUNNER_TEMP/$3.deployed"
       return 0 ;;
+    "run revisions")
+      [[ "$3" == describe ]] || return 80
+      local service="${4%-new}" image ready=True
+      image="$service-image"
+      if [[ "$service" == web ]]; then
+        case "$SCENARIO" in
+          wrong-image) image=old ;;
+          wrong-service) service=other ;;
+          not-ready) ready=False ;;
+          timeout) ready=Unknown ;;
+          unreadable-revision) return 8 ;;
+          pending)
+            if [[ ! -e "$RUNNER_TEMP/polled" ]]; then
+              ready=Unknown
+              touch "$RUNNER_TEMP/polled"
+              echo waiting >> "$RUNNER_TEMP/log"
+            fi ;;
+        esac
+      fi
+      printf '{"metadata":{"name":"%s","labels":{"serving.knative.dev/service":"%s"}},"spec":{"containers":[{"image":"%s"}]},"status":{"conditions":[{"type":"Ready","status":"%s"}]}}\n' \
+        "$4" "$service" "$image" "$ready"
+      return 0 ;;
     "run services") ;;
     *) return 80 ;;
   esac
@@ -55,7 +77,7 @@ gcloud() {
       fi
       if [[ "$*" == *"value(status.url)"* ]]; then echo "https://$service.invalid"; return; fi
       printf '{"spec":{"template":{"spec":{"containers":[{"image":"%s"}]}}},"status":{"traffic":%s,"latestCreatedRevisionName":"%s","latestReadyRevisionName":"%s","url":"https://%s.invalid"}}\n' \
-        "$image" "$traffic" "$revision" "$revision" "$service" ;;
+        "$image" "$traffic" "$revision" "$service-old" "$service" ;;
     update-traffic)
       if [[ "$*" == *"--to-revisions=$4-new=100"* ]]; then
         echo "promote $4" >> "$RUNNER_TEMP/log"
@@ -139,11 +161,18 @@ class RolloutTests(unittest.TestCase):
                 self.assertEqual(calls.count("smoke"), 4)
                 self.assertEqual(calls[-2:], ["restore web", "restore server"])
 
-    def test_stale_traffic_or_wrong_image_fails_before_smoke(self):
-        for scenario in ("stuck", "wrong-image"):
+    def test_pending_revision_becomes_ready_before_promotion(self):
+        calls, _ = self.run_step("pending", success=True)
+        self.assertLess(calls.index("waiting"), calls.index("promote web"))
+
+    def test_stale_traffic_or_invalid_candidate_fails_before_smoke(self):
+        for scenario in ("stuck", "wrong-image", "wrong-service", "not-ready",
+                         "timeout", "unreadable-revision"):
             with self.subTest(scenario=scenario):
                 calls, _ = self.run_step(scenario)
                 self.assertNotIn("smoke", calls)
+                if scenario != "stuck":
+                    self.assertNotIn("promote web", calls)
                 self.assertEqual(calls[-2:], ["restore web", "restore server"])
 
     def test_failed_server_deploy_leaves_web_alone(self):
