@@ -28,7 +28,7 @@
     },
     "server": {
       "repository": "https://github.com/baixada-cards/truco-server.git",
-      "revision": "33eb7bd6734afe595ba76a75ac6b9a3629b4c46c",
+      "revision": "edc33422687adf168a75dd6075ca8ee626ac3793",
       "version": "0.1.0",
       "role": "runtime"
     },
@@ -40,7 +40,7 @@
     },
     "web": {
       "repository": "https://github.com/baixada-cards/truco-web.git",
-      "revision": "a1cab59a5dfa2c96bf08a1e3d5e8de99265b4664",
+      "revision": "9d0e1482c617d5b40895aebb1e58120f880f3447",
       "version": "0.1.0",
       "role": "product"
     }
