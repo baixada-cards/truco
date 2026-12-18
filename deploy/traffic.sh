@@ -28,14 +28,28 @@ previous_revision() {
 }
 
 promote_revision() {
-  local service="$1" image="$2" revision serving
+  local service="$1" image="$2" revision serving attempt ready
+  # With pinned traffic, latestReadyRevisionName may still name the old
+  # serving revision. Check the new revision itself before moving traffic.
   revision="$(describe_service "$service" |
-    jq -er --arg image "$image" '
-      if .spec.template.spec.containers[0].image == $image and
-         .status.latestReadyRevisionName == .status.latestCreatedRevisionName and
-         (.status.latestReadyRevisionName | type == "string" and length > 0)
-      then .status.latestReadyRevisionName
-      else error("Expected image is not ready") end')"
+    jq -er '.status.latestCreatedRevisionName | select(type == "string" and length > 0)')"
+  for attempt in {1..20}; do
+    ready="$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT_ID" \
+      --region "$GCP_REGION" --format=json |
+      jq -er --arg image "$image" --arg service "$service" --arg revision "$revision" '
+        if .metadata.name != $revision or
+           .metadata.labels["serving.knative.dev/service"] != $service or
+           .spec.containers[0].image != $image
+        then error("Unexpected revision, service or image")
+        else ([.status.conditions[]? | select(.type == "Ready") | .status][0] // "Unknown")
+        end')"
+    if [[ "$ready" == True ]]; then break; fi
+    if [[ "$ready" != Unknown || "$attempt" == 20 ]]; then
+      echo "::error::Candidate revision is not ready for $service" >&2
+      return 1
+    fi
+    sleep 3
+  done
 
   # A rollback pins traffic to a named revision across future deployments.
   gcloud run services update-traffic "$service" --project "$GCP_PROJECT_ID" \
