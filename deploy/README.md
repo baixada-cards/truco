@@ -60,13 +60,30 @@ short-lived Google identity tokens from the Cloud Run metadata server, so
 browser clients never receive the server origin or an invocation credential.
 
 Both services use request-based billing, zero minimum instances, one maximum
-instance, fractional CPU, and concurrency one. This preserves the server's
-in-memory session model while bounding scale-out.
+instance, and concurrency one. The server uses one vCPU for gen2 and the web
+service uses half a vCPU. Matches live in server memory and cannot survive
+instance replacement.
 
-After deployment, the workflow checks the new `run.app` web origin, creates a
-real random-bot match through the BFF, and fetches all five licensed cues. If a
-deployment or smoke check fails and a prior revision exists, traffic is
-returned to the prior web and server revisions.
+## Traffic and rollback
+
+Before deploying either service, the workflow records the revision serving
+all traffic for each existing service. A failed lookup or split traffic stops
+the release. A new service has no automatic rollback target.
+
+[Cloud Run retains traffic assignments after a rollback](https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration).
+For each service, the workflow checks the expected image and ready revision,
+promotes that named revision and confirms it receives all traffic before
+testing the web origin. Each smoke request has a deadline. The checks cover
+the page, random-bot match creation, a legal move, a same-browser reload of the updated state, all five cues, solver availability and
+a seeded match using the posterior.
+
+On a failed deploy or smoke check, the workflow attempts to restore and
+verify each affected service's prior traffic, web first. Check the workflow
+log for failed restores or new services that need operator attention.
+Traffic rollback cannot restore lost sessions or undo service-level changes.
+
+Run `make check` with Python, Bash and jq to rehearse the release step using
+local stand-ins for the CLI and HTTP requests. No cloud credentials are needed.
 
 Exact project identities, resource names, asset generations, DNS cutover, and
 operator rollback procedures remain in the private `baixada-ops` repository.

@@ -3,32 +3,32 @@
   "components": {
     "spec": {
       "repository": "https://github.com/baixada-cards/truco-spec.git",
-      "revision": "5142e40a38003b4e4f2cb170b9ffaa33df27ce98",
+      "revision": "5fed7139424d9832653bb6d143dbd63ca3a3fc2e",
       "version": "1.0.0-rc.1",
       "role": "contract"
     },
     "engine": {
       "repository": "https://github.com/baixada-cards/truco-engine.git",
-      "revision": "5e67d19a710c8396a44dc51e8fae14f12201a3d4",
+      "revision": "5dc5f0f787b4b2bfa8959ffe0a554031010f6303",
       "version": "0.1.0",
       "role": "runtime"
     },
     "solver": {
       "repository": "https://github.com/baixada-cards/truco-solver.git",
-      "revision": "8fa10b4b93526b3f7fa6a49ce21de44aae745c5c",
-      "contract_revision": "903587d3d6279c66418cee50790ff049dcced793",
+      "revision": "e78d0c82d49738005336f7e1f493340e2fae25b9",
+      "contract_revision": "e78d0c82d49738005336f7e1f493340e2fae25b9",
       "version": "0.1.0",
       "role": "research"
     },
     "bots": {
       "repository": "https://github.com/baixada-cards/truco-bots.git",
-      "revision": "eb2a1310673bd6dbdb5ebc80ae2c6094d162c84d",
+      "revision": "9f2f005124cbe919fb6b04e15a770977dc48a8a8",
       "version": "0.1.0",
       "role": "runtime"
     },
     "server": {
       "repository": "https://github.com/baixada-cards/truco-server.git",
-      "revision": "3be2e443ff6f72f92d77b66ea364b74c0489670d",
+      "revision": "33eb7bd6734afe595ba76a75ac6b9a3629b4c46c",
       "version": "0.1.0",
       "role": "runtime"
     },
@@ -40,7 +40,7 @@
     },
     "web": {
       "repository": "https://github.com/baixada-cards/truco-web.git",
-      "revision": "420fe18b3c16b08bd83d4e7bbc306ab20963ee91",
+      "revision": "a1cab59a5dfa2c96bf08a1e3d5e8de99265b4664",
       "version": "0.1.0",
       "role": "product"
     }

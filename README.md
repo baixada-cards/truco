@@ -20,8 +20,9 @@ compatible Truco system.
 
 ## Verify the stack
 
-The offline gate checks manifest shape, immutable public origins, full Git
-revisions, and full-SHA GitHub Actions:
+The offline gate uses Python, Bash and jq to check manifest shape, immutable
+public origins, full Git revisions, full-SHA GitHub Actions and the release
+workflow's traffic and rollback behavior.
 
 ```sh
 make check
@@ -76,7 +77,7 @@ The workflow:
 4. builds and pushes independent server and web images, then resolves their
    immutable Artifact Registry digests;
 5. deploys a private server service and a public web service to Cloud Run; and
-6. creates a real match through the BFF, verifies all five cues, and restores
+6. creates a real match, checks a move and reload, verifies all five cues, and restores
    prior Cloud Run revisions if a deployment check fails.
 
 No licensed file is committed, cached, or uploaded as a GitHub artifact.
