@@ -24,12 +24,7 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertNotIn("service-account-key", self.workflow)
 
     def test_workflow_deploys_bounded_private_server_and_public_web(self) -> None:
-        # Concurrency stays at 1 on both services. For the server this is a
-        # correctness constraint, not just a cost one: seeded match creation
-        # runs synchronously on the async runtime and holds the worker for
-        # about 20 seconds on a cold instance, so a second concurrent request
-        # would stall for that whole period. Raising it requires moving that
-        # work onto a blocking thread first.
+        # Keep rollout resource limits stable until measured under load.
         self.assertEqual(self.workflow.count("--concurrency 1"), 2)
         self.assertEqual(self.workflow.count("--max-instances 1"), 2)
         self.assertEqual(self.workflow.count("--min-instances 0"), 2)
@@ -56,21 +51,24 @@ class DeploymentContractTests(unittest.TestCase):
         budget_ms = int(
             self.workflow.split("SOLVER_POSTERIOR_BUDGET_MS: \"")[1].split('"')[0]
         )
-        timeout_s = int(self.workflow.split("--timeout ")[1].split("s")[0])
+        timeouts = [int(part.split("s")[0]) for part in self.workflow.split("--timeout ")[1:]]
         # A cold pass measured about 22s against the mounted release. Aborting
         # partway is worse than not bounding it at all, because the profile
         # pages never load and every later request repeats the slow attempt.
         self.assertGreaterEqual(budget_ms, 30_000)
         # The request must outlive the ceiling, or the ceiling never applies.
-        self.assertGreater(timeout_s * 1000, budget_ms)
+        self.assertEqual(len(timeouts), 2)
+        self.assertGreater(min(timeouts) * 1000, budget_ms)
 
     def test_workflow_smokes_real_session_and_rolls_back_traffic(self) -> None:
         self.assertIn("/api/game/session", self.workflow)
         self.assertIn("botKind", self.workflow)
         self.assertIn('smoke-match.json', self.workflow)
         self.assertGreaterEqual(self.workflow.count("for attempt in $(seq 1 30)"), 2)
-        self.assertIn("update-traffic", self.workflow)
-        self.assertIn("trap rollback ERR", self.workflow)
+        self.assertIn("trap rollback EXIT", self.workflow)
+        for line in self.workflow.split("source deploy/traffic.sh", 1)[1].splitlines():
+            if "curl " in line:
+                self.assertIn("--max-time ", line)
 
     def test_droplet_mechanics_are_not_part_of_the_public_deploy(self) -> None:
         self.assertNotIn("DROPLET_", self.workflow)
