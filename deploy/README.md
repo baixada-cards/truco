@@ -60,9 +60,12 @@ short-lived Google identity tokens from the Cloud Run metadata server, so
 browser clients never receive the server origin or an invocation credential.
 
 Both services use request-based billing, zero minimum instances, one maximum
-instance, and concurrency one. The server uses one vCPU for gen2 and the web
-service uses half a vCPU. Matches live in server memory and cannot survive
-instance replacement.
+instance and one vCPU. The solver server handles one request at a time.
+The web service allows 32 concurrent requests so parallel downloads of scripts,
+styles and offline assets can finish during a first visit. The deployment
+checks a batch of those downloads before completing. Hosted matches live in
+server memory and cannot survive instance replacement. Local matches persist
+in browser storage.
 
 ## Traffic and rollback
 

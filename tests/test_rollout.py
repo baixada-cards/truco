@@ -93,6 +93,11 @@ gcloud() {
     *) return 82 ;;
   esac
 }
+node() {
+  [[ "$1" == scripts/smoke_web_assets.mjs && "$2" == https://web.invalid ]] || return 83
+  echo assets >> "$RUNNER_TEMP/log"
+  [[ "$SCENARIO" != failed-assets ]]
+}
 curl() {
   echo smoke >> "$RUNNER_TEMP/log"
   if [[ "$SCENARIO" == failed-smoke || "$SCENARIO" == *-rollback && "$SCENARIO" != after-rollback ]]; then return 22; fi
@@ -153,6 +158,10 @@ class RolloutTests(unittest.TestCase):
                     self.assertLess(calls.index(f"promote {service}"), calls.index("smoke"))
                 self.assertLess(calls.index("promote server"), calls.index("deploy web"))
                 self.assertEqual(calls.count("smoke"), 11)
+
+    def test_failed_parallel_assets_roll_back_both_services(self):
+        calls, _ = self.run_step("failed-assets")
+        self.assertEqual(calls[-3:], ["assets", "restore web", "restore server"])
 
     def test_unchanged_move_or_stale_reload_rolls_back_both_services(self):
         for scenario in ("no-change", "stale-read"):

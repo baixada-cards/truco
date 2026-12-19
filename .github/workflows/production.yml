@@ -278,9 +278,9 @@ jobs:
             --image "$WEB_IMAGE" \
             --service-account "truco-web-runtime@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
             --execution-environment gen1 \
-            --cpu 0.5 \
+            --cpu 1 \
             --memory 512Mi \
-            --concurrency 1 \
+            --concurrency 32 \
             --cpu-throttling \
             --no-cpu-boost \
             --min 0 \
@@ -314,6 +314,8 @@ jobs:
             test "$attempt" -lt 30
             sleep 2
           done
+
+          node scripts/smoke_web_assets.mjs "$web_url"
 
           for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error --max-time 15 \
