@@ -16,4 +16,4 @@ smoke:
 	$(MAKE) smoke-installed
 
 smoke-installed:
-	cd .components/web && STUDY_LAB_MODE=public NEXT_PUBLIC_STUDY_LAB_LINKS=true pnpm exec playwright test tests/e2e/live-game.spec.ts --grep "starting a match syncs the url"
+	cd .components/web && STUDY_LAB_MODE=public NEXT_PUBLIC_STUDY_LAB_LINKS=true pnpm exec playwright test tests/e2e/live-game.spec.ts tests/e2e/offline.spec.ts --grep "starting a match syncs the url|helena plays without the session service"
