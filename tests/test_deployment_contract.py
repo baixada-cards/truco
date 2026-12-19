@@ -24,8 +24,11 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertNotIn("service-account-key", self.workflow)
 
     def test_workflow_deploys_bounded_private_server_and_public_web(self) -> None:
-        # Keep rollout resource limits stable until measured under load.
-        self.assertEqual(self.workflow.count("--concurrency 1"), 2)
+        server, web = self.workflow.split('gcloud run deploy "$WEB_SERVICE"')
+        self.assertIn("--concurrency 1 ", server)
+        self.assertIn("--cpu 1 ", web)
+        self.assertIn("--concurrency 32 ", web)
+        self.assertIn('node scripts/smoke_web_assets.mjs "$web_url"', web)
         self.assertEqual(self.workflow.count("--max-instances 1"), 2)
         self.assertEqual(self.workflow.count("--min-instances 0"), 2)
         self.assertEqual(self.workflow.count("--max 1"), 2)
