@@ -40,7 +40,7 @@
     },
     "web": {
       "repository": "https://github.com/baixada-cards/truco-web.git",
-      "revision": "8963a2f3e3770927a23a6608830e8c3cfaed150b",
+      "revision": "edd3ad5e0d210fc1a59237bd08cfa8a8bdca8abd",
       "version": "0.1.0",
       "role": "product"
     }
