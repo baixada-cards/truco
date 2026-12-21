@@ -63,9 +63,22 @@ Both services use request-based billing, zero minimum instances, one maximum
 instance and one vCPU. The solver server handles one request at a time.
 The web service allows 32 concurrent requests so parallel downloads of scripts,
 styles and offline assets can finish during a first visit. The deployment
-checks a batch of those downloads before completing. Hosted matches live in
-server memory and cannot survive instance replacement. Local matches persist
-in browser storage.
+checks a batch of those downloads before completing.
+
+## Checking a game after release
+
+Local matches persist in browser storage. To check the published build, open
+the public game in a fresh browser and wait for the offline shell to finish
+installing. Disconnect, choose a local opponent and play a card. Return to
+the main menu, reload and choose Resume. Check that the match URL and the two
+remaining cards match the saved position. In Scorebook, open the replay,
+advance one step and resume the same game.
+
+Hosted matches use server memory. The Solution can also recover an unfinished
+game from a checkpoint in the same browser after an idle timeout. Recovery
+after instance replacement requires a stable checkpoint key across processes.
+The server defaults to a process-local key. A successful reload while the
+original instance is running only verifies live session recovery.
 
 ## Traffic and rollback
 
@@ -86,6 +99,19 @@ On a failed deploy or smoke check, the workflow attempts to restore and
 verify each affected service's prior traffic, web first. Check the workflow
 log for failed restores or new services that need operator attention.
 Traffic rollback cannot restore lost sessions or undo service-level changes.
+
+## Retrying a dispatch
+
+Check the original run's jobs and the serving revisions before retrying.
+A queued run can still start later. If GitHub leaves a run stuck before its
+first job, a verification-only dispatch (`deploy=false`) can check whether
+new jobs start without changing traffic.
+
+Both Verify and Deploy compare the dispatch commit with protected `main`.
+Once a newer reviewed revision passes CI on `main`, an older run that has
+yet to start will fail that comparison. Check the component pins and workflow
+diff before dispatching the new revision. If the earlier run already passed
+the Deploy revision check, wait for its outcome and check traffic again.
 
 Run `make check` with Python, Bash and jq to rehearse the release step using
 local stand-ins for the CLI and HTTP requests. No cloud credentials are needed.
