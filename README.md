@@ -20,7 +20,7 @@ compatible Truco system.
 
 ## Verify the stack
 
-The offline gate uses Python, Bash and jq to check manifest shape, immutable
+The offline gate uses Python 3.11 or later, Bash and jq to check manifest shape, immutable
 public origins, full Git revisions, full-SHA GitHub Actions and the release
 workflow's traffic and rollback behavior.
 
@@ -29,7 +29,7 @@ make check
 ```
 
 The public compatibility gate fetches the nested lock files from the exact
-revisions and proves all nine dependency edges agree:
+revisions and proves all eleven dependency edges agree, including both Git revisions in the offline browser engine manifest.
 
 ```sh
 make verify
