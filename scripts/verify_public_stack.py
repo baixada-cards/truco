@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import tomllib
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -19,7 +20,7 @@ except ModuleNotFoundError:  # Direct execution: python scripts/verify_public_st
 class Edge:
     component: str
     path: str
-    json_path: tuple[str, ...]
+    key_path: tuple[str, ...]
     target: str
     target_revision_field: str = "revision"
 
@@ -38,6 +39,8 @@ EDGES = (
     Edge("server", "contracts.lock.json", ("engine", "revision"), "engine"),
     Edge("server", "contracts.lock.json", ("bots", "revision"), "bots"),
     Edge("server", "spec.lock.json", ("revision",), "spec"),
+    Edge("web", "offline-engine/Cargo.toml", ("dependencies", "truco-engine", "rev"), "engine"),
+    Edge("web", "offline-engine/Cargo.toml", ("dependencies", "truco-bot-core", "rev"), "bots"),
     Edge("web", "dependencies.lock.json", ("truco_server", "revision"), "server"),
     Edge(
         "web",
@@ -119,28 +122,24 @@ def verify(stack: dict, fetch=fetch_bytes) -> list[str]:
         if document is None:
             component = components[edge.component]
             try:
-                document = json.loads(
-                    fetch(
-                        raw_url(
-                            component["repository"],
-                            component["revision"],
-                            edge.path,
-                        )
-                    )
-                )
+                payload = fetch(raw_url(component["repository"], component["revision"], edge.path))
+                if edge.path.endswith(".toml"):
+                    document = tomllib.loads(payload.decode("utf-8"))
+                else:
+                    document = json.loads(payload)
                 documents[key] = document
-            except (OSError, urllib.error.URLError, json.JSONDecodeError) as error:
+            except (OSError, urllib.error.URLError, ValueError) as error:
                 errors.append(
                     f"cannot inspect {edge.component}/{edge.path}: {error}"
                 )
                 continue
 
         try:
-            actual = value_at(document, edge.json_path)
+            actual = value_at(document, edge.key_path)
         except (KeyError, TypeError) as error:
             errors.append(
                 f"{edge.component}/{edge.path} lacks "
-                f"{'.'.join(edge.json_path)}: {error}"
+                f"{'.'.join(edge.key_path)}: {error}"
             )
             continue
         expected = components[edge.target][edge.target_revision_field]
@@ -159,7 +158,7 @@ def main() -> int:
         for error in errors:
             print(f"error: {error}")
         return 1
-    print("verified 9 public dependency edges across 7 immutable components")
+    print(f"verified {len(EDGES)} public dependency edges across 7 immutable components")
     return 0
 
 

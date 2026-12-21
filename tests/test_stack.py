@@ -60,20 +60,37 @@ class StackValidationTests(unittest.TestCase):
                 b"proof" if proof == "README.md" else b"{}"
             )
 
+        web = self.stack["components"]["web"]
+        offline = raw_url(web["repository"], web["revision"], "offline-engine/Cargo.toml")
+        engine = self.stack["components"]["engine"]["revision"]
+        bots = self.stack["components"]["bots"]["revision"]
+        documents[offline] = (
+            f'[dependencies]\ntruco-engine = {{ rev = "{engine}" }}\n'
+            f'truco-bot-core = {{ rev = "{bots}" }}\n'
+        ).encode()
         for edge in EDGES:
+            if edge.path.endswith(".toml"):
+                continue
             component = self.stack["components"][edge.component]
             url = raw_url(component["repository"], component["revision"], edge.path)
             document = json.loads(documents.get(url, b"{}"))
             cursor = document
-            for key in edge.json_path[:-1]:
+            for key in edge.key_path[:-1]:
                 cursor = cursor.setdefault(key, {})
-            cursor[edge.json_path[-1]] = self.stack["components"][edge.target][
+            cursor[edge.key_path[-1]] = self.stack["components"][edge.target][
                 edge.target_revision_field
             ]
             documents[url] = json.dumps(document).encode()
 
         self.assertEqual(verify(self.stack, documents.__getitem__), [])
-        web = self.stack["components"]["web"]
+        valid = documents[offline]
+        for revision in (engine, bots):
+            documents[offline] = valid.replace(revision.encode(), b"0" * 40)
+            errors = verify(self.stack, documents.__getitem__)
+            self.assertTrue(any("web/offline-engine/Cargo.toml pins" in e for e in errors))
+        documents[offline] = b"[broken"
+        self.assertTrue(verify(self.stack, documents.__getitem__))
+        documents[offline] = valid
         web_url = raw_url(
             web["repository"], web["revision"], "dependencies.lock.json"
         )
