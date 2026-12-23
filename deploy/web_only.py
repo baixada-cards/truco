@@ -66,6 +66,9 @@ def check_paths(paths):
         r"|[^/]+\.md)"
     )
     for path in paths:
+        # .github is excluded from the web Docker build context.
+        if path in {".github/workflows/ci.yml", ".github/ci/evidence.py", ".github/ci/test_evidence.py"}:
+            continue
         if path.startswith(("tests/", "docs/")):
             continue
         require(allowed.fullmatch(path) and not re.search(
@@ -83,7 +86,10 @@ def verify_source(previous, current):
         [*web, "diff", "--no-renames", "--name-only", "-z", previous, current],
         text=True, timeout=45,
     )
-    check_paths(names.rstrip("\0").split("\0") if names else [])
+    paths = names.rstrip("\0").split("\0") if names else []
+    check_paths(paths)
+    require(any(path.startswith(("src/", "public/", "messages/")) for path in paths),
+            "no presentation changes to release")
 
 
 def check_annotations(meta, *, service, server):

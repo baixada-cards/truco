@@ -1,4 +1,5 @@
 name: CI
+run-name: CI ${{ github.sha }} PR ${{ github.event.number || 0 }}
 
 on:
   push:
@@ -30,13 +31,40 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test CI evidence policy
+        run: python3 -m unittest discover -s .github/ci
+
       - name: Check offline invariants
         run: make check
 
       - name: Verify exact public compatibility
         run: make verify
 
+  evidence:
+    name: Verify PR evidence
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == 1
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      run: ${{ steps.verify.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: verify
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/ci/evidence.py
+
   shards:
+    needs: evidence
+    if: always() && !cancelled() && (needs.evidence.result != 'success' || !needs.evidence.outputs.run)
     name: Integration shard ${{ matrix.shard }}/4
     strategy:
       fail-fast: false
@@ -108,11 +136,19 @@ jobs:
   integration:
     name: Integration
     if: always()
-    needs: shards
+    needs: [evidence, shards]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Accept verified coverage on the identical merge tree
+        if: needs.evidence.result == 'success' && needs.evidence.outputs.run && needs.shards.result == 'skipped'
+        env:
+          RUN_ID: ${{ needs.evidence.outputs.run }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          echo "Reused four passing browser shards from https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" >> "$GITHUB_STEP_SUMMARY"
       - name: Require all four shards and exact coverage
+        if: needs.evidence.result != 'success' || !needs.evidence.outputs.run || needs.shards.result != 'skipped'
         env:
           RESULT: ${{ needs.shards.result }}
           PARTS: ${{ toJSON(needs.shards.outputs) }}
