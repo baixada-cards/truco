@@ -33,6 +33,10 @@ promote_revision() {
   # serving revision. Check the new revision itself before moving traffic.
   revision="$(describe_service "$service" |
     jq -er '.status.latestCreatedRevisionName | select(type == "string" and length > 0)')"
+  if [[ -n "${3:-}" && "$revision" != "$3" ]]; then
+    echo "::error::Candidate changed before promotion of $service" >&2
+    return 1
+  fi
   for attempt in {1..20}; do
     ready="$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT_ID" \
       --region "$GCP_REGION" --format=json |
@@ -72,5 +76,6 @@ restore_revision() {
     --region "$GCP_REGION" --to-revisions="$revision=100" --quiet ||
     ! serving="$(serving_revision "$service")" || [[ "$serving" != "$revision" ]]; then
     echo "::error::Failed to restore $service to $revision" >&2
+    return 1
   fi
 }

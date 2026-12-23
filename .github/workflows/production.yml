@@ -8,6 +8,14 @@ on:
         required: true
         type: boolean
         default: false
+      scope:
+        description: Web only refuses incompatible changes. Full stack can interrupt hosted matches.
+        required: true
+        type: choice
+        default: web-only
+        options:
+          - web-only
+          - full-stack
       reason:
         description: Reason for this production verification or deployment
         required: true
@@ -40,6 +48,8 @@ jobs:
       - name: Require the exact protected main revision
         run: |
           set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
           git fetch --no-tags origin main
           test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
           test "$GITHUB_SHA" = "$(git rev-parse origin/main)"
@@ -64,6 +74,7 @@ jobs:
       actions: read
       id-token: write
     env:
+      RELEASE_SCOPE: ${{ inputs.scope }}
       GCP_PROJECT_ID: ${{ secrets.BAIXADA_GCP_PROJECT_ID }}
       GCP_REGION: us-west1
       GCP_ARTIFACT_REPOSITORY: containers
@@ -92,6 +103,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
           git fetch --no-tags origin main
           deploy_sha="$(git rev-parse HEAD)"
           test "$deploy_sha" = "$(git rev-parse origin/main)"
@@ -133,7 +146,12 @@ jobs:
 
       - name: Materialize exact deployable components
         run: |
-          python3 scripts/materialize.py --component server --refresh
+          set -euo pipefail
+          case "$RELEASE_SCOPE" in
+            full-stack) python3 scripts/materialize.py --component server --refresh ;;
+            web-only) ;;
+            *) exit 1 ;;
+          esac
           python3 scripts/materialize.py --component web --refresh
           sfw pnpm --dir .components/web install --frozen-lockfile
 
@@ -148,6 +166,17 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
         with:
           version: 575.0.1
+
+      - name: Verify serving stack before a web-only build
+        if: inputs.scope == 'web-only'
+        env:
+          SOLVER_POLICY_BUCKET: ${{ secrets.BAIXADA_SOLVER_POLICY_BUCKET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 deploy/web_only.py prepare
+          server_image="$(jq -er '.server.image' "$RUNNER_TEMP/web-only.json")"
+          echo "SERVER_IMAGE=$server_image" >> "$GITHUB_ENV"
 
       - name: Materialize and verify licensed runtime audio
         env:
@@ -166,32 +195,48 @@ jobs:
           web_tag="${registry}/${WEB_SERVICE}:${web_revision}"
 
           gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
-          docker buildx build \
-            --platform linux/amd64 \
-            --push \
-            --tag "$server_tag" \
-            .components/server
+          if [[ "$RELEASE_SCOPE" == full-stack ]]; then
+            docker buildx build \
+              --platform linux/amd64 \
+              --metadata-file "$RUNNER_TEMP/server-build.json" --push \
+              --tag "$server_tag" \
+              .components/server
+            server_digest="$(
+              gcloud artifacts docker images describe "$server_tag" \
+                --format='value(image_summary.digest)'
+            )"
+            [[ "$server_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            test "$server_digest" = "$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/server-build.json")"
+            echo "SERVER_IMAGE=${registry}/${SERVER_SERVICE}@${server_digest}" >> "$GITHUB_ENV"
+          else
+            test "$RELEASE_SCOPE" = web-only
+            test -n "$SERVER_IMAGE"
+          fi
           docker buildx build \
             --platform linux/amd64 \
             --build-arg NEXT_PUBLIC_SHOW_DEV_CONTROLS=false \
             --build-arg NEXT_PUBLIC_STUDY_LAB_LINKS=true \
             --build-arg NEXT_PUBLIC_STUDY_MANIFEST_URL=https://storage.googleapis.com/truco-study-artifacts/releases/20260717-full-225-v1/manifest.json \
-            --push \
+            --metadata-file "$RUNNER_TEMP/web-build.json" --push \
             --tag "$web_tag" \
             .components/web
 
-          server_digest="$(
-            gcloud artifacts docker images describe "$server_tag" \
-              --format='value(image_summary.digest)'
-          )"
           web_digest="$(
             gcloud artifacts docker images describe "$web_tag" \
               --format='value(image_summary.digest)'
           )"
-          test -n "$server_digest"
-          test -n "$web_digest"
-          echo "SERVER_IMAGE=${registry}/${SERVER_SERVICE}@${server_digest}" >> "$GITHUB_ENV"
+          [[ "$web_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$web_digest" = "$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/web-build.json")"
           echo "WEB_IMAGE=${registry}/${WEB_SERVICE}@${web_digest}" >> "$GITHUB_ENV"
+
+      - name: Recheck protected main and exact push CI after building
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected) | .commit.sha')" = "$DEPLOY_SHA"
+          test "$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$DEPLOY_SHA" \
+            --branch main --event push --limit 1 --json conclusion --jq '.[0].conclusion')" = success
 
       - name: Deploy, smoke-test, and roll back on failure
         env:
@@ -205,99 +250,134 @@ jobs:
           previous_server="$(previous_revision "$SERVER_SERVICE" "$services")"
           previous_web="$(previous_revision "$WEB_SERVICE" "$services")"
 
+          server_started=false
           web_started=false
           rollback() {
-            local exit_code=$?
-            trap - EXIT
+            local exit_code=$? failed=false
+            trap - EXIT INT TERM
+            set +e
             if [[ "$web_started" == true ]]; then
-              restore_revision "$WEB_SERVICE" "$previous_web"
+              restore_revision "$WEB_SERVICE" "$previous_web" || failed=true
             fi
-            restore_revision "$SERVER_SERVICE" "$previous_server"
+            if [[ "$server_started" == true ]]; then
+              restore_revision "$SERVER_SERVICE" "$previous_server" || failed=true
+            elif [[ "$web_started" == true ]]; then
+              python3 deploy/web_only.py restored || failed=true
+              check_probe "$old_url" || failed=true
+            fi
+            if [[ "$failed" == true ]]; then
+              echo "::error::Rollback verification failed. Inspect serving revisions immediately." >&2
+              exit 1
+            fi
             exit "$exit_code"
           }
           trap rollback EXIT
+          trap 'exit 1' INT TERM
 
-          # The solver opponent memory-maps tens of GB of policy tables from a
-          # private bucket through a read-only Cloud Storage FUSE volume, which
-          # needs the gen2 execution environment. Only touched pages are read;
-          # the memory limit covers the FUSE process plus the working set. gen2
-          # does not support fractional CPU, so the server runs on 1 vCPU;
-          # billing stays request-based with zero minimum instances.
-          #
-          # Cold policy reads now run on blocking workers. Keep the current
-          # concurrency and memory limits until measured under production load.
-          gcloud run deploy "$SERVER_SERVICE" \
-            --project "$GCP_PROJECT_ID" \
-            --region "$GCP_REGION" \
-            --image "$SERVER_IMAGE" \
-            --service-account "truco-server-runtime@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
-            --execution-environment gen2 \
-            --cpu 1 \
-            --memory 1Gi \
-            --concurrency 1 \
-            --cpu-throttling \
-            --no-cpu-boost \
-            --min 0 \
-            --max 1 \
-            --min-instances 0 \
-            --max-instances 1 \
-            --timeout 120s \
-            --port 8080 \
-            --ingress all \
-            --no-session-affinity \
-            --no-allow-unauthenticated \
-            --clear-volumes \
-            --add-volume "name=solver-policy,type=cloud-storage,bucket=${SOLVER_POLICY_BUCKET},readonly=true,mount-options=only-dir=releases/${SOLVER_POLICY_RELEASE}" \
-            --add-volume-mount "volume=solver-policy,mount-path=${SOLVER_POLICY_MOUNT}" \
-            --set-secrets OPENROUTER_API_KEY=truco-openrouter-api-key:latest \
-            --set-env-vars "NODE_ENV=production,TRUCO_SESSION_IDLE_TTL_SECONDS=1800,TRUCO_SESSION_MAX_ACTIVE_PER_SUBJECT=5,TRUCO_SESSION_CREATE_RATE_LIMIT_WINDOW_SECONDS=300,TRUCO_SESSION_CREATE_RATE_LIMIT_MAX=10,TRUCO_OPENROUTER_MODEL=google/gemini-3.1-flash-lite,TRUCO_OPENROUTER_REFERER=https://truco.baixada.cards,TRUCO_OPENROUTER_TITLE=Baixada Truco,SOLVER_POLICY_DIR=${SOLVER_POLICY_MOUNT},TRUCO_SEED_POSTERIOR_BUDGET_MS=${SOLVER_POSTERIOR_BUDGET_MS}" \
-            --labels "baixada-component=truco-server,baixada-stack=${DEPLOY_SHA}" \
-            --quiet
-
-          server_url="$(
-            gcloud run services describe "$SERVER_SERVICE" \
+          if [[ "$RELEASE_SCOPE" == full-stack ]]; then
+            server_started=true
+            # The solver opponent memory-maps tens of GB of policy tables from a
+            # private bucket through a read-only Cloud Storage FUSE volume, which
+            # needs the gen2 execution environment. Only touched pages are read;
+            # the memory limit covers the FUSE process plus the working set. gen2
+            # does not support fractional CPU, so the server runs on 1 vCPU;
+            # billing stays request-based with zero minimum instances.
+            #
+            # Cold policy reads now run on blocking workers. Keep the current
+            # concurrency and memory limits until measured under production load.
+            gcloud run deploy "$SERVER_SERVICE" \
               --project "$GCP_PROJECT_ID" \
               --region "$GCP_REGION" \
-              --format='value(status.url)'
-          )"
-          test -n "$server_url"
+              --image "$SERVER_IMAGE" \
+              --service-account "truco-server-runtime@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
+              --execution-environment gen2 \
+              --cpu 1 \
+              --memory 1Gi \
+              --concurrency 1 \
+              --cpu-throttling \
+              --no-cpu-boost \
+              --min 0 \
+              --max 1 \
+              --min-instances 0 \
+              --max-instances 1 \
+              --timeout 120s \
+              --port 8080 \
+              --ingress all \
+              --no-session-affinity \
+              --no-allow-unauthenticated \
+              --clear-volumes \
+              --add-volume "name=solver-policy,type=cloud-storage,bucket=${SOLVER_POLICY_BUCKET},readonly=true,mount-options=only-dir=releases/${SOLVER_POLICY_RELEASE}" \
+              --add-volume-mount "volume=solver-policy,mount-path=${SOLVER_POLICY_MOUNT}" \
+              --set-secrets OPENROUTER_API_KEY=truco-openrouter-api-key:latest \
+              --set-env-vars "NODE_ENV=production,TRUCO_SESSION_IDLE_TTL_SECONDS=1800,TRUCO_SESSION_MAX_ACTIVE_PER_SUBJECT=5,TRUCO_SESSION_CREATE_RATE_LIMIT_WINDOW_SECONDS=300,TRUCO_SESSION_CREATE_RATE_LIMIT_MAX=10,TRUCO_OPENROUTER_MODEL=google/gemini-3.1-flash-lite,TRUCO_OPENROUTER_REFERER=https://truco.baixada.cards,TRUCO_OPENROUTER_TITLE=Baixada Truco,SOLVER_POLICY_DIR=${SOLVER_POLICY_MOUNT},TRUCO_SEED_POSTERIOR_BUDGET_MS=${SOLVER_POSTERIOR_BUDGET_MS}" \
+              --labels "baixada-component=truco-server,baixada-stack=${DEPLOY_SHA}" \
+              --quiet
 
-          gcloud run services add-iam-policy-binding "$SERVER_SERVICE" \
-            --project "$GCP_PROJECT_ID" \
-            --region "$GCP_REGION" \
-            --member "serviceAccount:truco-web-runtime@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
-            --role roles/run.invoker \
-            --quiet
+            server_url="$(
+              gcloud run services describe "$SERVER_SERVICE" \
+                --project "$GCP_PROJECT_ID" \
+                --region "$GCP_REGION" \
+                --format='value(status.url)'
+            )"
+            test -n "$server_url"
 
-          promote_revision "$SERVER_SERVICE" "$SERVER_IMAGE"
+            gcloud run services add-iam-policy-binding "$SERVER_SERVICE" \
+              --project "$GCP_PROJECT_ID" \
+              --region "$GCP_REGION" \
+              --member "serviceAccount:truco-web-runtime@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
+              --role roles/run.invoker \
+              --quiet
 
-          web_started=true
-          gcloud run deploy "$WEB_SERVICE" \
-            --project "$GCP_PROJECT_ID" \
-            --region "$GCP_REGION" \
-            --image "$WEB_IMAGE" \
-            --service-account "truco-web-runtime@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
-            --execution-environment gen1 \
-            --cpu 1 \
-            --memory 512Mi \
-            --concurrency 32 \
-            --cpu-throttling \
-            --no-cpu-boost \
-            --min 0 \
-            --max 1 \
-            --min-instances 0 \
-            --max-instances 1 \
-            --timeout 60s \
-            --port 8080 \
-            --ingress all \
-            --no-session-affinity \
-            --allow-unauthenticated \
-            --set-secrets TRUCO_ANON_COOKIE_SECRET=truco-anonymous-cookie-secret:latest \
-            --set-env-vars "NODE_ENV=production,TRUCO_ENGINE_SERVICE_URL=${server_url},TRUCO_ENGINE_SERVICE_AUDIENCE=${server_url},STUDY_LAB_MODE=public,STUDY_MANIFEST_URL=https://storage.googleapis.com/truco-study-artifacts/releases/20260717-full-225-v1/manifest.json" \
-            --labels "baixada-component=truco-web,baixada-stack=${DEPLOY_SHA}" \
-            --quiet
+            promote_revision "$SERVER_SERVICE" "$SERVER_IMAGE"
 
-          promote_revision "$WEB_SERVICE" "$WEB_IMAGE"
+            web_started=true
+            gcloud run deploy "$WEB_SERVICE" \
+              --project "$GCP_PROJECT_ID" \
+              --region "$GCP_REGION" \
+              --image "$WEB_IMAGE" \
+              --service-account "truco-web-runtime@${GCP_PROJECT_ID}.iam.gserviceaccount.com" \
+              --execution-environment gen1 \
+              --cpu 1 \
+              --memory 512Mi \
+              --concurrency 32 \
+              --cpu-throttling \
+              --no-cpu-boost \
+              --min 0 \
+              --max 1 \
+              --min-instances 0 \
+              --max-instances 1 \
+              --timeout 60s \
+              --port 8080 \
+              --ingress all \
+              --no-session-affinity \
+              --allow-unauthenticated \
+              --set-secrets TRUCO_ANON_COOKIE_SECRET=truco-anonymous-cookie-secret:latest \
+              --set-env-vars "NODE_ENV=production,TRUCO_ENGINE_SERVICE_URL=${server_url},TRUCO_ENGINE_SERVICE_AUDIENCE=${server_url},STUDY_LAB_MODE=public,STUDY_MANIFEST_URL=https://storage.googleapis.com/truco-study-artifacts/releases/20260717-full-225-v1/manifest.json" \
+              --labels "baixada-component=truco-web,baixada-stack=${DEPLOY_SHA}" \
+              --quiet
+
+            promote_revision "$WEB_SERVICE" "$WEB_IMAGE"
+          else
+            test "$RELEASE_SCOPE" = web-only
+            umask 077
+            source deploy/continuity.sh
+            baseline="$RUNNER_TEMP/web-only.json"
+            test "$previous_web" = "$(jq -er '.web.name' "$baseline")"
+            test "$previous_server" = "$(jq -er '.server.name' "$baseline")"
+            old_url="$(jq -er '.web.url' "$baseline")"
+            python3 deploy/web_only.py before
+            open_probe "$old_url"
+
+            web_started=true
+            gcloud run services update "$WEB_SERVICE" \
+              --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
+              --image "$WEB_IMAGE" --no-traffic \
+              --update-labels "baixada-stack=${DEPLOY_SHA}" --quiet
+            python3 deploy/web_only.py candidate
+            candidate="$(jq -er '.name' "$RUNNER_TEMP/candidate.json")"
+            promote_revision "$WEB_SERVICE" "$WEB_IMAGE" "$candidate"
+            check_probe "$old_url"
+          fi
 
           web_url="$(
             gcloud run services describe "$WEB_SERVICE" \
@@ -402,9 +482,17 @@ jobs:
             sleep 2
           done
 
-          trap - EXIT
+          if [[ "$RELEASE_SCOPE" == web-only ]]; then
+            python3 deploy/web_only.py after
+            check_probe "$old_url"
+          fi
+          trap - EXIT INT TERM
           {
             echo "### Cloud Run production deployment"
+            echo "- Scope: ${RELEASE_SCOPE}"
+            if [[ "$RELEASE_SCOPE" == web-only ]]; then
+              echo "- Previous hosted match and unchanged server verified"
+            fi
             echo
             echo "- Stack: \`${DEPLOY_SHA}\`"
             echo "- Server image: \`${SERVER_IMAGE}\`"
