@@ -16,6 +16,10 @@ on:
         options:
           - web-only
           - full-stack
+      expected_sha:
+        description: Exact authorized integration main commit (required when deploying)
+        type: string
+        required: false
       reason:
         description: Reason for this production verification or deployment
         required: true
@@ -46,6 +50,9 @@ jobs:
           fetch-depth: 0
 
       - name: Require the exact protected main revision
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          DEPLOY: ${{ inputs.deploy }}
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
@@ -53,6 +60,9 @@ jobs:
           git fetch --no-tags origin main
           test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
           test "$GITHUB_SHA" = "$(git rev-parse origin/main)"
+          if [[ "$DEPLOY" == true || -n "$EXPECTED_SHA" ]]; then
+            test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          fi
 
       - name: Check offline invariants
         run: make check
@@ -501,3 +511,9 @@ jobs:
             echo "- Solver policy release: \`${SOLVER_POLICY_RELEASE}\` (225 profiles mounted)"
             echo "- Smoke test: page, match creation, move and reload, five licensed cues, solver availability and seeded posterior passed"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report release timing
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_timing.py >> "$GITHUB_STEP_SUMMARY"

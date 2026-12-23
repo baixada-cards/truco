@@ -145,3 +145,49 @@ local stand-ins for the CLI and HTTP requests. No cloud credentials are needed.
 
 Exact project identities, resource names, asset generations, DNS cutover, and
 operator rollback procedures remain in the private `baixada-ops` repository.
+
+## Authorized web handoff
+
+Use the operator command in a reviewed integration checkout with Python 3.11+,
+a Git signing key and the authenticated GitHub CLI. Pass full 40-character
+commits. The base is the reviewed integration main revision. The web revision
+is the tested web main commit or, with both optional PR flags, the reviewed
+head of an open same-repository web PR.
+
+```sh
+python3 -I scripts/release_web.py --base "$STACK_SHA" --web "$WEB_SHA" \
+  --reason "Describe the approved UI change"
+```
+
+This default checks branch identity without writing. Add
+`--web-pr "$PR_NUMBER" --web-base "$WEB_BASE_SHA"` to include a web PR.
+Only after explicit approval to merge the listed revisions and release to
+production, repeat with `--authorize-web-only`. This is a manual operator
+action. No push, check, or scheduled job starts Production.
+
+The command checks the tested merge parents and tree, waits for exact web
+push CI, signs a lock-only commit in a temporary checkout, opens the stack
+PR, waits for the four hosted smoke shards and protected merge, then checks
+stack push CI. It dispatches once with the expected stack SHA and monitors
+the returned run through Deploy. If the pin already matches it uses the
+reviewed stack directly. Branch protection and environment review still apply.
+Every real Production dispatch, including full-stack from the GitHub UI,
+requires the authorized integration SHA in `expected_sha`.
+
+A stop can leave a merged web change, a signed branch or a pending stack PR.
+Inspect the links and both main revisions before resuming. If review is
+required, finish the PR through normal protections, then start from the new
+reviewed main commits. Never retry a dispatch with an uncertain outcome
+until you have inspected Production. No automatic full-stack retry is made.
+
+### Measuring the next release
+
+Read the Production job summary after a real release. The continuity check
+covers a match created on the previous version and reloaded after promotion.
+The timing report measures dispatch, web main CI completion and the successful
+final PR head CI start through verified smoke. It includes waits between runs.
+Missing historical evidence leaves a partial report. The operator command
+also prints times through workflow completion. Compare routine UI releases
+against 8–12 minutes overall and 3–5 minutes after web CI. A long gap before
+authorization counts in these totals. For full-stack the PR interval begins
+with the integration PR, so include upstream component time separately.
