@@ -36,8 +36,17 @@ jobs:
       - name: Verify exact public compatibility
         run: make verify
 
-  integration:
-    name: Integration
+  shards:
+    name: Integration shard ${{ matrix.shard }}/4
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    outputs:
+      part1: ${{ steps.coverage.outputs.part1 }}
+      part2: ${{ steps.coverage.outputs.part2 }}
+      part3: ${{ steps.coverage.outputs.part3 }}
+      part4: ${{ steps.coverage.outputs.part4 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
 
@@ -74,8 +83,52 @@ jobs:
       - name: Install the frozen web dependency graph
         run: sfw pnpm --dir .components/web install --frozen-lockfile
 
-      - name: Install Chromium
-        run: pnpm --dir .components/web exec playwright install --with-deps chromium
+      - name: Run browser shard
+        uses: baixada-cards/truco-web/.github/actions/browser@59c5c29059454e1209bac164eb87d99c41891239
+        with:
+          directory: .components/web
+          suite: smoke
+          shard: ${{ matrix.shard }}
 
-      - name: Run the assembled browser smoke test
-        run: make smoke-installed
+      - name: Record passing test IDs
+        id: coverage
+        run: echo "part${{ matrix.shard }}=$(cat "$RUNNER_TEMP/playwright-results/coverage.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: |
+            .components/web/playwright-report
+            .components/web/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  integration:
+    name: Integration
+    if: always()
+    needs: shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all four shards and exact coverage
+        env:
+          RESULT: ${{ needs.shards.result }}
+          PARTS: ${{ toJSON(needs.shards.outputs) }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os
+          if os.environ['RESULT'] != 'success':
+              raise SystemExit('A browser shard failed, was skipped or was cancelled')
+          outputs = json.loads(os.environ['PARTS'])
+          parts = [json.loads(outputs[f'part{i}']) for i in range(1, 5)]
+          expected = sorted(parts[0]['expected'])
+          if not expected or len(expected) != len(set(expected)):
+              raise SystemExit('Invalid test discovery')
+          if any(not p['actual'] or sorted(p['expected']) != expected for p in parts):
+              raise SystemExit('Empty shard or inconsistent test discovery')
+          if sorted(case for p in parts for case in p['actual']) != expected:
+              raise SystemExit('Missing or duplicate tests')
+          print(f'{len(expected)} tests passed exactly once across four shards')
+          PYTHON
