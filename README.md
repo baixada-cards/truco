@@ -95,3 +95,15 @@ Never point the stack at `main`, a tag without its resolved commit, a sibling
 checkout, or an unpublished/private source. Deployment identities, live
 inventories, licensed source assets, and production secrets belong in the
 private `baixada-ops` repository.
+
+## Browser evidence and release handoff
+
+Every PR runs the complete assembled browser suite. A first protected main
+push can reuse four passing shards recorded by GitHub for the same repository,
+tested merge parents and tree within 24 hours. Workflow changes, reruns,
+missing evidence and ambiguous results run the suite again. Check and the
+Integration gate still run on main. No PR artifact is consumed by production.
+
+See the [operator command and release timings](deploy/README.md#authorized-web-handoff)
+for the manual web-only handoff. Every real dispatch requires the expected
+integration main SHA.
