@@ -68,17 +68,15 @@ stack. Its `deploy` switch defaults to false. A real deployment is available
 only from the exact current protected `main` revision and through the
 `production` GitHub environment.
 
-The workflow:
+The default `web-only` scope accepts presentation changes after verifying the
+serving stack, server digest and runtime configuration. It builds only web,
+keeps the server running, and checks an existing synthetic match through
+promotion or rollback. An incompatible change stops the run. Select
+`full-stack` explicitly for a reviewed coordinated release. Replacing the
+server can interrupt hosted games.
 
-1. materializes the exact server and web revisions from `stack.lock.json`;
-2. authenticates to Google Cloud with short-lived GitHub OIDC credentials;
-3. downloads and checksum-verifies the licensed runtime audio directly from
-   its private bucket;
-4. builds and pushes independent server and web images, then resolves their
-   immutable Artifact Registry digests;
-5. deploys a private server service and a public web service to Cloud Run; and
-6. creates a real match, checks a move and reload, verifies all five cues, and restores
-   prior Cloud Run revisions if a deployment check fails.
+Both scopes verify licensed audio, promote by digest, test a move and reload,
+check the solver and all five cues, and restore affected traffic on failure.
 
 No licensed file is committed, cached, or uploaded as a GitHub artifact.
 Deployment identities, exact resource inventory, environment-secret setup,

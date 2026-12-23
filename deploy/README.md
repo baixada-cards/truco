@@ -11,15 +11,42 @@ the protected `production` GitHub environment.
 
 ## Release construction
 
-The workflow:
+A verification-only dispatch runs public checks without cloud access.
+For a deployment, choose the scope after reviewing the pinned diff.
 
-1. materializes the exact server and web commits from `stack.lock.json`;
-2. obtains short-lived Google credentials through GitHub OIDC;
-3. downloads the five licensed runtime cues from private GCS and verifies the
-   public byte-size/SHA-256 lock;
-4. builds both production containers on the ephemeral runner;
-5. pushes them to Artifact Registry and resolves immutable image digests; and
-6. deploys those digests to two independent Cloud Run services.
+- **web-only** (default) requires a new web pin and unchanged non-web inputs
+  relative to both serving revisions. The guard checks the deployed stack
+  labels against Git history and compares the exact web trees, including
+  deletions. Only listed presentation files, assets, tests and docs qualify.
+  Review the diff for semantic compatibility even in those files.
+- **full-stack** explicitly rebuilds and deploys server and web. Use it for
+  initial provisioning, coordinated API or runtime changes, or changes outside
+  the allowlist. Plan migrations and recovery separately. Replacing the server
+  can interrupt in-memory matches. A refused web release never switches scope
+  automatically. Investigate drift before retrying.
+
+Both paths materialize exact sources, use short-lived OIDC credentials,
+verify five licensed cues against the public size and SHA-256 lock, and
+compare each pushed build digest to Artifact Registry. The workflow rechecks
+protected main and its passing push CI before changing services.
+
+### Web-only continuity
+
+Before building, the guard verifies both serving digests against their
+component tags, revision identities, traffic, runtime templates, IAM, solver
+mount and web routing. Keep the expected configuration in `web_only.py` in
+sync with reviewed full-stack changes. Secret checks compare references.
+Do not rotate secrets during release. The `latest` alias does not identify
+the version loaded by an existing instance.
+
+The workflow rechecks the baseline and creates a synthetic hosted match with
+its own cookie before staging web without traffic. It verifies the new revision
+and unchanged server, promotes the exact candidate, then reloads the original
+match with the same cookie immediately and after smoke tests. A failure after
+staging restores only web traffic and verifies the old revision, server and
+match again. No server build, IAM write, revision update or traffic change
+runs in this scope. This protects against deployment-induced replacement.
+Independent instance loss or session expiry can still end a game.
 
 The licensed cues exist only in the web image and the ephemeral build
 workspace. They are never committed, cached, or uploaded as Actions artifacts.

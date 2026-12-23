@@ -19,6 +19,14 @@ DEPLOY = textwrap.dedent(
 # revision, as it would after a rollback. Files model state across subshells.
 FAKES = r"""
 sleep() { :; }
+python3() {
+  [[ "$1" == deploy/web_only.py ]] || return 95
+  echo "verify $2" >> "$RUNNER_TEMP/log"
+  if [[ "$2" == candidate ]]; then
+    echo '{"name":"web-new"}' > "$RUNNER_TEMP/candidate.json"
+  fi
+  [[ "$SCENARIO" != "drift-$2" ]]
+}
 gcloud() {
   case "$1 $2" in
     "run deploy")
@@ -51,7 +59,16 @@ gcloud() {
     "run services") ;;
     *) return 80 ;;
   esac
+  if [[ "$RELEASE_SCOPE" == web-only && ( "$3" == add-iam-policy-binding || ( "$4" == server && "$3" != describe ) ) ]]; then
+    echo "unexpected server mutation" >> "$RUNNER_TEMP/log"
+    return 91
+  fi
   case "$3" in
+    update)
+      [[ "$4" == web && "$*" == *"--no-traffic"* && "$*" == *"--image web-image"* ]] || return 92
+      echo "stage web" >> "$RUNNER_TEMP/log"
+      touch "$RUNNER_TEMP/web.deployed"
+      return 0 ;;
     list)
       case "$SCENARIO" in
         unreadable) return 4 ;;
@@ -99,6 +116,22 @@ node() {
   [[ "$SCENARIO" != failed-assets ]]
 }
 curl() {
+  if [[ "$*" == *"probe.json"* || "$*" == *"probe-read.json"* ]]; then
+    if [[ "$*" == *"probe-read.json"* ]]; then
+      [[ "$*" == *"--cookie $RUNNER_TEMP/probe.cookies"* ]] || return 90
+      echo "read probe" >> "$RUNNER_TEMP/log"
+      cp "$RUNNER_TEMP/probe.json" "$RUNNER_TEMP/probe-read.json"
+      if [[ -e "$RUNNER_TEMP/web.promoted" && ! -e "$RUNNER_TEMP/web.restored" ]]; then
+        if [[ "$SCENARIO" == lost-session ]]; then return 22; fi
+        if [[ "$SCENARIO" == wrong-state ]]; then echo '{}' > "$RUNNER_TEMP/probe-read.json"; fi
+      fi
+    else
+      echo "open probe" >> "$RUNNER_TEMP/log"
+      echo "identity" > "$RUNNER_TEMP/probe.cookies"
+      echo '{"matchId":"old","humanPlayer":0,"publicView":{},"playerView":{},"state":{"turn":0},"legalActions":[]}' > "$RUNNER_TEMP/probe.json"
+    fi
+    return 0
+  fi
   echo smoke >> "$RUNNER_TEMP/log"
   if [[ "$SCENARIO" == failed-smoke || "$SCENARIO" == *-rollback && "$SCENARIO" != after-rollback ]]; then return 22; fi
   while [[ "$#" -gt 0 ]]; do
@@ -121,15 +154,18 @@ curl() {
 
 
 class RolloutTests(unittest.TestCase):
-    def run_step(self, scenario, success=False):
+    def run_step(self, scenario, success=False, scope="full-stack"):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "log"
             log.touch()
+            (Path(directory) / "web-only.json").write_text(
+                '{"web":{"name":"web-old","url":"https://web.invalid"},"server":{"name":"server-old"}}'
+            )
             result = subprocess.run(
                 ["bash", "-c", FAKES + DEPLOY],
                 cwd=ROOT,
                 env=dict(
-                    SCENARIO=scenario, RUNNER_TEMP=directory,
+                    SCENARIO=scenario, RUNNER_TEMP=directory, RELEASE_SCOPE=scope,
                     GITHUB_STEP_SUMMARY=f"{directory}/summary", DEPLOY_SHA="test",
                     SERVER_SERVICE="server", WEB_SERVICE="web",
                     SERVER_IMAGE="server-image", WEB_IMAGE="web-image",
@@ -199,3 +235,33 @@ class RolloutTests(unittest.TestCase):
                 else:
                     self.assertIn("Failed to restore web", stderr)
                 self.assertNotIn("Failed to restore server", stderr)
+
+    def test_web_only_preserves_server_and_proves_continuity(self):
+        calls, _ = self.run_step("ok", success=True, scope="web-only")
+        self.assertEqual(calls[:7], ["verify before", "open probe", "read probe",
+                                     "stage web", "verify candidate", "promote web", "read probe"])
+        self.assertEqual(calls[-2:], ["verify after", "read probe"])
+        self.assertEqual(calls.count("smoke"), 11)
+        self.assertIn("assets", calls)
+        self.assertFalse(any("server" in call for call in calls))
+
+    def test_web_only_stops_before_mutation_on_drift(self):
+        calls, _ = self.run_step("drift-before", scope="web-only")
+        self.assertEqual(calls, ["verify before"])
+
+    def test_web_only_rolls_back_only_web_on_failure(self):
+        for scenario in ("drift-candidate", "drift-after", "wrong-image", "not-ready",
+                         "lost-session", "wrong-state", "failed-assets", "failed-smoke",
+                         "stale-read", "no-change", "failed-rollback", "stale-rollback"):
+            with self.subTest(scenario=scenario):
+                calls, stderr = self.run_step(scenario, scope="web-only")
+                self.assertFalse(any("server" in call for call in calls))
+                self.assertEqual(calls[-3:], ["restore web", "verify restored", "read probe"])
+                if scenario in ("drift-candidate", "wrong-image", "not-ready"):
+                    self.assertNotIn("promote web", calls)
+                if scenario.endswith("-rollback"):
+                    self.assertIn("Rollback verification failed", stderr)
+
+    def test_unknown_scope_cannot_select_full_stack(self):
+        calls, _ = self.run_step("ok", scope="invalid")
+        self.assertEqual(calls, [])
