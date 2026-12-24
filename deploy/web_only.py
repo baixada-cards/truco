@@ -89,6 +89,27 @@ PRACTICE_FILES = frozenset({
 })
 
 
+# Web PR 128 packages pinned public Study positions in the web image and
+# adds optional local Scorebook data. No server, session or API changes.
+COMPACT_PRACTICE_RELEASE = ("ea125e055191f6b7ea7d7980787ddc861a4a0eef",
+                            "b489c8855b6c742b8a30cca755d595a6146c17bd")
+COMPACT_PRACTICE_FILES = frozenset({
+    ".dockerignore",
+    ".gitignore",
+    "Dockerfile",
+    "next.config.mjs",
+    "package.json",
+    "scripts/pack-practice.mjs",
+    "src/lib/offline-store.ts",
+    "src/lib/practice-page.test.ts",
+    "src/lib/practice-page.ts",
+    "src/lib/practice-review.ts",
+    "src/lib/practice-source.ts",
+    "src/lib/scorebook.ts",
+    "src/lib/use-learn.ts",
+})
+
+
 def check_paths(paths, *, transition=None):
     # Restrict automatic eligibility to presentation, tests and documentation.
     # Unknown files, BFF, persistence, worker, build and migration changes stop here.
@@ -102,6 +123,8 @@ def check_paths(paths, *, transition=None):
         if transition == LEARN_RELEASE and path in LEARN_FILES:
             continue
         if transition == PRACTICE_RELEASE and path in PRACTICE_FILES:
+            continue
+        if transition == COMPACT_PRACTICE_RELEASE and path in COMPACT_PRACTICE_FILES:
             continue
         # .github is excluded from the web Docker build context.
         if path in {".github/workflows/ci.yml", ".github/ci/evidence.py", ".github/ci/test_evidence.py"}:
