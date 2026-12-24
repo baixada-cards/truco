@@ -64,6 +64,30 @@ LEARN_RELEASE = ("00bc023d2bc09f5b4c89da07452e341fecf2bb62",
 LEARN_FILES = frozenset({"scripts/audit-learn.mjs", "src/lib/learn.ts",
                          "src/lib/study-link.test.ts", "src/lib/use-learn.ts"})
 
+# Web PRs 125–127 change the opening canvas, grading, rival selection and
+# browser history. The session client passes Practice to local recording only.
+PRACTICE_RELEASE = ("3074eddab641b63262b54189a1fffec113e8efac",
+                    "ea125e055191f6b7ea7d7980787ddc861a4a0eef")
+PRACTICE_FILES = frozenset({
+    "src/arrival/player.js",
+    "src/lib/learn.ts",
+    "src/lib/learn.worker.ts",
+    "src/lib/live-bot-selection.test.ts",
+    "src/lib/live-bot-selection.ts",
+    "src/lib/live-game-status.ts",
+    "src/lib/live-match-setup-preferences.ts",
+    "src/lib/live-recent-match.test.ts",
+    "src/lib/live-recent-match.ts",
+    "src/lib/offline-store.ts",
+    "src/lib/scorebook.test.ts",
+    "src/lib/scorebook.ts",
+    "src/lib/session-api.ts",
+    "src/lib/study-link.test.ts",
+    "src/lib/use-learn.ts",
+    "src/lib/use-live-shortcuts.ts",
+    "src/lib/use-rival-name.ts",
+})
+
 
 def check_paths(paths, *, transition=None):
     # Restrict automatic eligibility to presentation, tests and documentation.
@@ -76,6 +100,8 @@ def check_paths(paths, *, transition=None):
     )
     for path in paths:
         if transition == LEARN_RELEASE and path in LEARN_FILES:
+            continue
+        if transition == PRACTICE_RELEASE and path in PRACTICE_FILES:
             continue
         # .github is excluded from the web Docker build context.
         if path in {".github/workflows/ci.yml", ".github/ci/evidence.py", ".github/ci/test_evidence.py"}:
