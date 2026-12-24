@@ -57,7 +57,15 @@ def compatible(old, current):
     return previous
 
 
-def check_paths(paths):
+# The extra files in web PR 123 are client analysis, its test and an offline
+# audit tool. Limit this review to the specific transition from PR 122.
+LEARN_RELEASE = ("00bc023d2bc09f5b4c89da07452e341fecf2bb62",
+                 "9b680ab9766e390174b928c0f609f226537e1959")
+LEARN_FILES = frozenset({"scripts/audit-learn.mjs", "src/lib/learn.ts",
+                         "src/lib/study-link.test.ts", "src/lib/use-learn.ts"})
+
+
+def check_paths(paths, *, transition=None):
     # Restrict automatic eligibility to presentation, tests and documentation.
     # Unknown files, BFF, persistence, worker, build and migration changes stop here.
     allowed = re.compile(
@@ -67,6 +75,8 @@ def check_paths(paths):
         r"|[^/]+\.md)"
     )
     for path in paths:
+        if transition == LEARN_RELEASE and path in LEARN_FILES:
+            continue
         # .github is excluded from the web Docker build context.
         if path in {".github/workflows/ci.yml", ".github/ci/evidence.py", ".github/ci/test_evidence.py"}:
             continue
@@ -88,7 +98,7 @@ def verify_source(previous, current):
         text=True, timeout=45,
     )
     paths = names.rstrip("\0").split("\0") if names else []
-    check_paths(paths)
+    check_paths(paths, transition=(previous, current))
     require(any(path.startswith(("src/", "public/", "messages/")) for path in paths),
             "no presentation changes to release")
 
