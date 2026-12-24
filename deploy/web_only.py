@@ -62,6 +62,7 @@ def check_paths(paths):
     # Unknown files, BFF, persistence, worker, build and migration changes stop here.
     allowed = re.compile(
         r"(?:src/(?:components/.*|arrival/.*|LiveGame|ScorebookReplay|LocalHistory)\.(?:tsx|css|module\.css)"
+        r"|src/(?:StudyLab|StudyTableView)\.tsx|src/lib/study-data(?:\.test)?\.ts"
         r"|src/[^/]+\.css|messages/[^/]+\.json|public/.*\.(?:png|webp|jpg|avif|woff2|svg|m4a|wav)"
         r"|[^/]+\.md)"
     )

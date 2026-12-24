@@ -18,7 +18,10 @@ For a deployment, choose the scope after reviewing the pinned diff.
   relative to both serving revisions. The guard checks the deployed stack
   labels against Git history and compares the exact web trees, including
   deletions. Only listed presentation files, assets, tests and docs qualify.
-  Review the diff for semantic compatibility even in those files.
+  The Study Lab entries cover the two views, the client chart helper
+  `src/lib/study-data.ts` and its unit test. Review the diff for semantic
+  compatibility even in those files. Check chart interpretation and grading
+  callers when editing the shared helper.
 - **full-stack** explicitly rebuilds and deploys server and web. Use it for
   initial provisioning, coordinated API or runtime changes, or changes outside
   the allowlist. Plan migrations and recovery separately. Replacing the server
