@@ -86,6 +86,21 @@ class WebOnlyTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 guard.check_paths([*reviewed, path], transition=(previous, current))
 
+    def test_compact_practice_only_for_the_approved_web_pair(self):
+        previous, current = ("ea125e055191f6b7ea7d7980787ddc861a4a0eef",
+                             "b489c8855b6c742b8a30cca755d595a6146c17bd")
+        reviewed = guard.COMPACT_PRACTICE_FILES
+        self.assertEqual(len(reviewed), 13)
+        guard.check_paths(["src/LocalHistory.tsx", *reviewed], transition=(previous, current))
+        for pair in (None, (current, previous), ("a" * 40, current), (previous, "b" * 40)):
+            for path in reviewed:
+                with self.subTest(pair=pair, path=path), self.assertRaises(ValueError):
+                    guard.check_paths([path], transition=pair)
+        for path in ("app/api/game/session/route.ts", "src/lib/session-api.ts", "pnpm-lock.yaml",
+                     "scripts/pack-other.mjs", "public/sw.js", "private-audio.lock.json"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                guard.check_paths([*reviewed, path], transition=(previous, current))
+
     def inspect_server(self, mutation=None):
         spec = guard.expected_spec(True, IMAGE, None)
         annotations = {"autoscaling.knative.dev/maxScale": "1",
