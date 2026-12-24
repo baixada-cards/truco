@@ -47,6 +47,16 @@ class WebOnlyTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 guard.check_paths([path])
 
+    def test_study_lab_eligibility_is_limited_to_reviewed_files(self):
+        views = ["src/StudyLab.tsx", "src/StudyTableView.tsx", "src/lib/study-data.ts",
+                 "src/lib/study-data.test.ts"]
+        guard.check_paths(views)
+        for other in ("src/StudyLab.ts", "src/StudyLab.worker.ts", "src/lib/study-data.worker.ts",
+                      "src/lib/study-assets.ts", "src/lib/study-play.ts", "src/lib/learn.ts",
+                      "app/api/study/route.ts", "src/server/study-data.ts"):
+            with self.subTest(other=other), self.assertRaises(ValueError):
+                guard.check_paths([*views, other])
+
     def inspect_server(self, mutation=None):
         spec = guard.expected_spec(True, IMAGE, None)
         annotations = {"autoscaling.knative.dev/maxScale": "1",
