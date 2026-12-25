@@ -110,6 +110,26 @@ COMPACT_PRACTICE_FILES = frozenset({
 })
 
 
+# Web PR 129 adds a read-only lookup of pinned public Study positions.
+# Its build and routing changes apply only to this reviewed web transition.
+PRACTICE_GRID_RELEASE = ("b489c8855b6c742b8a30cca755d595a6146c17bd",
+                         "c7aaad9e9ab22d125f9231513ba176f30ae5e9fd")
+PRACTICE_GRID_FILES = frozenset({
+    ".dockerignore",
+    ".gitignore",
+    "Dockerfile",
+    "app/practice/v2/[source]/[key]/route.ts",
+    "scripts/pack-practice.mjs",
+    "scripts/pin-practice.mjs",
+    "src/lib/learn.ts",
+    "src/lib/practice-page.test.ts",
+    "src/lib/practice-page.ts",
+    "src/lib/practice-pins.ts",
+    "src/lib/use-learn.ts",
+    "src/server/practice-grid.ts",
+})
+
+
 def check_paths(paths, *, transition=None):
     # Restrict automatic eligibility to presentation, tests and documentation.
     # Unknown files, BFF, persistence, worker, build and migration changes stop here.
@@ -125,6 +145,8 @@ def check_paths(paths, *, transition=None):
         if transition == PRACTICE_RELEASE and path in PRACTICE_FILES:
             continue
         if transition == COMPACT_PRACTICE_RELEASE and path in COMPACT_PRACTICE_FILES:
+            continue
+        if transition == PRACTICE_GRID_RELEASE and path in PRACTICE_GRID_FILES:
             continue
         # .github is excluded from the web Docker build context.
         if path in {".github/workflows/ci.yml", ".github/ci/evidence.py", ".github/ci/test_evidence.py"}:
