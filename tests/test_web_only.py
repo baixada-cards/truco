@@ -113,6 +113,16 @@ class WebOnlyTests(unittest.TestCase):
         with patch.object(guard, "cloud", side_effect=responses), patch.object(guard, "stack_at", return_value=OLD):
             return guard.inspect(True, LOCK)
 
+    def test_checkpoint_reference_drift_blocks_web_only_release(self):
+        def change_key(service, revision, digest, iam):
+            values = revision["spec"]["containers"][0]["env"]
+            key = next(item for item in values if item["name"] == "TRUCO_CHECKPOINT_KEY")
+            self.assertEqual(key["valueFrom"]["secretKeyRef"], {"name": "truco-checkpoint-key", "key": "1"})
+            key["valueFrom"]["secretKeyRef"]["key"] = "latest"
+
+        with self.assertRaisesRegex(ValueError, "runtime contract"):
+            self.inspect_server(change_key)
+
     def test_serving_registry_identity_and_configuration(self):
         self.assertEqual(self.inspect_server()["image"], IMAGE)
         changes = [

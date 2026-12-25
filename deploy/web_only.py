@@ -107,14 +107,18 @@ def expected_spec(server, image, url):
             SOLVER_POLICY_DIR=env["SOLVER_POLICY_MOUNT"],
             TRUCO_SEED_POSTERIOR_BUDGET_MS=env["SOLVER_POSTERIOR_BUDGET_MS"],
         )
-        secret, ref = "OPENROUTER_API_KEY", "truco-openrouter-api-key"
+        secrets = {
+            "OPENROUTER_API_KEY": ("truco-openrouter-api-key", "latest"),
+            "TRUCO_CHECKPOINT_KEY": ("truco-checkpoint-key", "1"),
+        }
     else:
         values.update(TRUCO_ENGINE_SERVICE_URL=url, TRUCO_ENGINE_SERVICE_AUDIENCE=url,
                       STUDY_LAB_MODE="public",
                       STUDY_MANIFEST_URL="https://storage.googleapis.com/truco-study-artifacts/releases/20260717-full-225-v1/manifest.json")
-        secret, ref = "TRUCO_ANON_COOKIE_SECRET", "truco-anonymous-cookie-secret"
+        secrets = {"TRUCO_ANON_COOKIE_SECRET": ("truco-anonymous-cookie-secret", "latest")}
     variables = [{"name": k, "value": v} for k, v in values.items()]
-    variables.append({"name": secret, "valueFrom": {"secretKeyRef": {"key": "latest", "name": ref}}})
+    for name, (ref, version) in secrets.items():
+        variables.append({"name": name, "valueFrom": {"secretKeyRef": {"key": version, "name": ref}}})
     container = {
         "image": image,
         "env": sorted(variables, key=lambda e: e["name"]),

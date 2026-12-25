@@ -53,8 +53,13 @@ gcloud() {
             fi ;;
         esac
       fi
-      printf '{"metadata":{"name":"%s","labels":{"serving.knative.dev/service":"%s"}},"spec":{"containers":[{"image":"%s"}]},"status":{"conditions":[{"type":"Ready","status":"%s"}]}}\n' \
-        "$4" "$service" "$image" "$ready"
+      local env='[]'
+      if [[ "$service" == server && "$SCENARIO" != missing-key ]]; then
+        env='[{"name":"TRUCO_CHECKPOINT_KEY","valueFrom":{"secretKeyRef":{"name":"truco-checkpoint-key","key":"1"}}}]'
+        if [[ "$SCENARIO" == floating-key ]]; then env="${env/1/latest}"; fi
+      fi
+      printf '{"metadata":{"name":"%s","labels":{"serving.knative.dev/service":"%s"}},"spec":{"containers":[{"image":"%s","env":%s}]},"status":{"conditions":[{"type":"Ready","status":"%s"}]}}\n' \
+        "$4" "$service" "$image" "$env" "$ready"
       return 0 ;;
     "run services") ;;
     *) return 80 ;;
@@ -143,7 +148,13 @@ curl() {
           local turn=1
           if [[ "$SCENARIO" == no-change || ( "$SCENARIO" == stale-read && "$2" == */smoke-reload.json ) ]]; then turn=0; fi
           echo '{"matchId":"sample","state":{"turn":'"$turn"'},"publicView":{},"playerView":{},"legalActions":[]}' > "$2" ;;
-        *) echo '{"enabled":true,"profiles":225,"villainSampling":"posterior"}' > "$2" ;;
+        */smoke-seeded.json)
+          if [[ "$SCENARIO" == no-save ]]; then
+            echo '{"villainSampling":"posterior"}' > "$2"
+          else
+            echo '{"villainSampling":"posterior","checkpoint":"example"}' > "$2"
+          fi ;;
+        *) echo '{"enabled":true,"profiles":225}' > "$2" ;;
       esac
       return
     fi
@@ -223,6 +234,17 @@ class RolloutTests(unittest.TestCase):
     def test_failed_server_deploy_leaves_web_alone(self):
         calls, _ = self.run_step("failed-server")
         self.assertEqual(calls, ["deploy server", "restore server"])
+
+    def test_server_must_reference_the_pinned_checkpoint_secret(self):
+        for scenario in ("missing-key", "floating-key"):
+            with self.subTest(scenario=scenario):
+                calls, error = self.run_step(scenario)
+                self.assertIn("Unexpected checkpoint secret reference", error)
+                self.assertEqual(calls, ["deploy server", "restore server"])
+
+    def test_missing_seeded_checkpoint_rolls_back_release(self):
+        calls, _ = self.run_step("no-save")
+        self.assertEqual(calls[-2:], ["restore web", "restore server"])
 
     def test_smoke_failure_rolls_both_back_even_if_one_restore_fails(self):
         for scenario in ("failed-smoke", "failed-rollback", "stale-rollback"):

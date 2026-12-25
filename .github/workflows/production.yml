@@ -255,6 +255,7 @@ jobs:
           set -euo pipefail
 
           source deploy/traffic.sh
+          umask 077
           test -n "$SOLVER_POLICY_BUCKET"
           services="$(list_services)"
           previous_server="$(previous_revision "$SERVER_SERVICE" "$services")"
@@ -318,7 +319,7 @@ jobs:
               --clear-volumes \
               --add-volume "name=solver-policy,type=cloud-storage,bucket=${SOLVER_POLICY_BUCKET},readonly=true,mount-options=only-dir=releases/${SOLVER_POLICY_RELEASE}" \
               --add-volume-mount "volume=solver-policy,mount-path=${SOLVER_POLICY_MOUNT}" \
-              --set-secrets OPENROUTER_API_KEY=truco-openrouter-api-key:latest \
+              --set-secrets OPENROUTER_API_KEY=truco-openrouter-api-key:latest,TRUCO_CHECKPOINT_KEY=truco-checkpoint-key:1 \
               --set-env-vars "NODE_ENV=production,TRUCO_SESSION_IDLE_TTL_SECONDS=1800,TRUCO_SESSION_MAX_ACTIVE_PER_SUBJECT=5,TRUCO_SESSION_CREATE_RATE_LIMIT_WINDOW_SECONDS=300,TRUCO_SESSION_CREATE_RATE_LIMIT_MAX=10,TRUCO_OPENROUTER_MODEL=google/gemini-3.1-flash-lite,TRUCO_OPENROUTER_REFERER=https://truco.baixada.cards,TRUCO_OPENROUTER_TITLE=Baixada Truco,SOLVER_POLICY_DIR=${SOLVER_POLICY_MOUNT},TRUCO_SEED_POSTERIOR_BUDGET_MS=${SOLVER_POSTERIOR_BUDGET_MS}" \
               --labels "baixada-component=truco-server,baixada-stack=${DEPLOY_SHA}" \
               --quiet
@@ -369,7 +370,6 @@ jobs:
             promote_revision "$WEB_SERVICE" "$WEB_IMAGE"
           else
             test "$RELEASE_SCOPE" = web-only
-            umask 077
             source deploy/continuity.sh
             baseline="$RUNNER_TEMP/web-only.json"
             test "$previous_web" = "$(jq -er '.web.name' "$baseline")"
@@ -484,7 +484,9 @@ jobs:
               --data '{"humanPlayer":1,"score":{"0":10,"1":10},"dealer":0,"viraRank":"4","botKind":"solver","history":[{"seat":1,"kind":"play_face_up","class":8},{"seat":0,"kind":"play_face_up","class":4}]}' \
               --output "$RUNNER_TEMP/smoke-seeded.json" \
               "${web_url}/api/game/session/seeded" &&
-              jq -e '.villainSampling == "posterior"' "$RUNNER_TEMP/smoke-seeded.json" >/dev/null
+              jq -e '.villainSampling == "posterior" and
+                (.checkpoint | type == "string" and length > 0 and length <= 65536)' \
+                "$RUNNER_TEMP/smoke-seeded.json" >/dev/null
             then
               break
             fi
