@@ -9,7 +9,7 @@ import textwrap
 import unittest
 from unittest.mock import patch
 
-from deploy import web_only as guard
+from deploy import web_only as guard, web_review
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = json.loads((ROOT / "stack.lock.json").read_text())
@@ -38,84 +38,48 @@ class WebOnlyTests(unittest.TestCase):
             changed["components"][name][field] = "d" * 40
             with self.subTest(name=name), self.assertRaises(ValueError):
                 guard.compatible(changed, LOCK)
-        guard.check_paths(["src/LiveGame.tsx", "src/components/Hand.css",
-                           "public/cards/a.webp", "messages/en.json"])
+        self.assertEqual(web_review.review_paths([
+            "src/LiveGame.tsx", "src/components/Hand.css", "public/cards/a.webp", "messages/en.json"
+        ]), [])
         for path in ("app/api/game/session/route.ts", "src/server/anonymous-subject.ts",
-                     "src/lib/session-api.ts", "src/lib/offline-store.ts", "Dockerfile",
+                     "src/lib/session-api.ts", "src/lib/offline-store.ts",
                      "src/components/migration.tsx", "migrations/001.sql", "unknown",
                      "pnpm-lock.yaml", "public/offline/worker.js", "private-audio.lock.json"):
             with self.subTest(path=path), self.assertRaises(ValueError):
-                guard.check_paths([path])
+                web_review.review_paths([path])
 
     def test_study_lab_eligibility_is_limited_to_reviewed_files(self):
         views = ["src/StudyLab.tsx", "src/StudyTableView.tsx", "src/lib/study-data.ts",
                  "src/lib/study-data.test.ts"]
-        guard.check_paths(views)
+        self.assertEqual(web_review.review_paths(views), [])
         for other in ("src/StudyLab.ts", "src/StudyLab.worker.ts", "src/lib/study-data.worker.ts",
-                      "src/lib/study-assets.ts", "src/lib/study-play.ts", "src/lib/learn.ts",
+                      "src/lib/study-assets.ts", "src/lib/study-play.ts",
                       "app/api/study/route.ts", "src/server/study-data.ts"):
             with self.subTest(other=other), self.assertRaises(ValueError):
-                guard.check_paths([*views, other])
+                web_review.review_paths([*views, other])
 
-    def test_learn_analysis_only_for_the_reviewed_transition(self):
-        previous, current = guard.LEARN_RELEASE
-        reviewed = ["scripts/audit-learn.mjs", "src/lib/learn.ts", "src/lib/use-learn.ts",
-                    "src/lib/study-link.test.ts"]
-        guard.check_paths(["src/LiveGame.tsx", *reviewed], transition=(previous, current))
-        for pair in (None, (current, previous), ("b" * 40, current), (previous, "b" * 40)):
-            for path in reviewed:
-                with self.subTest(pair=pair, path=path), self.assertRaises(ValueError):
-                    guard.check_paths([path], transition=pair)
-        for path in ("src/lib/learn.worker.ts", "src/lib/session-api.ts", "scripts/build_offline_shell.mjs",
-                     "src/lib/use-learn.test.ts", "app/api/game/session/route.ts"):
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                guard.check_paths([*reviewed, path], transition=(previous, current))
+    def test_only_protected_integration_review_can_extend_scope(self):
+        previous, current = "a"*40, "c"*40
+        paths = ["src/lib/learn.ts"]
+        record = dict(previous=previous, current=current, paths=paths, reason="Client grading only")
+        with patch.object(web_review, "inspect_diff", return_value=paths) as diff, \
+                patch.object(guard, "command", side_effect=[current, "", json.dumps(record)]) as cmd:
+            guard.verify_source(previous, current)
+            diff.assert_called_once_with(".components/web", previous, current)
+            cmd.assert_called_with("git", "show", ENV["DEPLOY_SHA"] + ":deploy/web-review.json")
+        for bad in ("", "{}", json.dumps(dict(record, previous="d"*40))):
+            with self.subTest(bad=bad), patch.object(web_review, "inspect_diff", return_value=paths), \
+                    patch.object(guard, "command", side_effect=[current, "", bad]), self.assertRaises(ValueError):
+                guard.verify_source(previous, current)
 
-    def test_practice_changes_only_for_the_reviewed_transition(self):
-        previous, current = ("3074eddab641b63262b54189a1fffec113e8efac",
-                             "ea125e055191f6b7ea7d7980787ddc861a4a0eef")
-        reviewed = guard.PRACTICE_FILES
-        self.assertEqual(len(reviewed), 17)
-        guard.check_paths(["src/LiveGame.tsx", *reviewed], transition=(previous, current))
-        for pair in (None, (current, previous), ("a" * 40, current), (previous, "b" * 40)):
-            for path in reviewed:
-                with self.subTest(pair=pair, path=path), self.assertRaises(ValueError):
-                    guard.check_paths([path], transition=pair)
-        for path in ("app/api/game/session/route.ts", "src/lib/offline-store.worker.ts",
-                     "src/lib/session.ts", "scripts/audit-learn.mjs", "public/service-worker.js"):
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                guard.check_paths([*reviewed, path], transition=(previous, current))
-
-    def test_compact_practice_only_for_the_approved_web_pair(self):
-        previous, current = ("ea125e055191f6b7ea7d7980787ddc861a4a0eef",
-                             "b489c8855b6c742b8a30cca755d595a6146c17bd")
-        reviewed = guard.COMPACT_PRACTICE_FILES
-        self.assertEqual(len(reviewed), 13)
-        guard.check_paths(["src/LocalHistory.tsx", *reviewed], transition=(previous, current))
-        for pair in (None, (current, previous), ("a" * 40, current), (previous, "b" * 40)):
-            for path in reviewed:
-                with self.subTest(pair=pair, path=path), self.assertRaises(ValueError):
-                    guard.check_paths([path], transition=pair)
-        for path in ("app/api/game/session/route.ts", "src/lib/session-api.ts", "pnpm-lock.yaml",
-                     "scripts/pack-other.mjs", "public/sw.js", "private-audio.lock.json"):
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                guard.check_paths([*reviewed, path], transition=(previous, current))
-
-    def test_practice_grid_only_for_the_reviewed_web_transition(self):
-        previous, current = ("b489c8855b6c742b8a30cca755d595a6146c17bd",
-                             "c7aaad9e9ab22d125f9231513ba176f30ae5e9fd")
-        reviewed = guard.PRACTICE_GRID_FILES
-        self.assertEqual(len(reviewed), 12)
-        guard.check_paths(["src/StudyLab.tsx", *reviewed], transition=(previous, current))
-        for pair in (None, (current, previous), ("a" * 40, current), (previous, "b" * 40)):
-            for path in reviewed:
-                with self.subTest(pair=pair, path=path), self.assertRaises(ValueError):
-                    guard.check_paths([path], transition=pair)
-        for path in ("app/api/game/session/route.ts", "app/practice/v2/other/route.ts",
-                     "src/lib/offline-store.ts", "src/server/anonymous-subject.ts", "package.json",
-                     "src/server/other.ts", "public/sw.js", "private-audio.lock.json"):
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                guard.check_paths([*reviewed, path], transition=(previous, current))
+    def test_presentation_only_does_not_need_a_record(self):
+        previous, current = "a"*40, "c"*40
+        with patch.object(web_review, "inspect_diff", return_value=[]), \
+                patch.object(guard, "command", side_effect=[current, ""]) as cmd:
+            guard.verify_source(previous, current)
+            self.assertEqual(cmd.call_count, 2)
+        with patch.object(guard, "command", return_value=previous), self.assertRaises(ValueError):
+            guard.verify_source(previous, current)
 
     def inspect_server(self, mutation=None):
         spec = guard.expected_spec(True, IMAGE, None)

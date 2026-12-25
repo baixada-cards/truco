@@ -68,10 +68,11 @@ stack. Its `deploy` switch defaults to false. A real deployment is available
 only from the exact current protected `main` revision and through the
 `production` GitHub environment.
 
-The default `web-only` scope accepts presentation changes after verifying the
-serving stack, server digest and runtime configuration. It builds only web,
-keeps the server running, and checks an existing synthetic match through
-promotion or rollback. An incompatible change stops the run. Select
+The default `web-only` scope accepts presentation changes and
+[explicitly reviewed Learn and public Practice changes](deploy/README.md#reviewing-learn-and-public-practice-changes)
+after verifying the serving stack, server digest and runtime configuration.
+It builds only web, keeps the server running, and checks an existing
+synthetic match through promotion or rollback. An incompatible change stops the run. Select
 `full-stack` explicitly for a reviewed coordinated release. Replacing the
 server can interrupt hosted games.
 

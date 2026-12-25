@@ -17,14 +17,16 @@ For a deployment, choose the scope after reviewing the pinned diff.
 - **web-only** (default) requires a new web pin and unchanged non-web inputs
   relative to both serving revisions. The guard checks the deployed stack
   labels against Git history and compares the exact web trees, including
-  deletions. Only listed presentation files, assets, tests and docs qualify.
+  deletions. Presentation files and assets qualify automatically alongside
+  listed tests, docs and CI files. Certain Learn and public Practice changes
+  require an additional review in the integration PR.
   The Study Lab entries cover the two views, the client chart helper
   `src/lib/study-data.ts` and its unit test. Review the diff for semantic
   compatibility even in those files. Check chart interpretation and grading
   callers when editing the shared helper.
 - **full-stack** explicitly rebuilds and deploys server and web. Use it for
   initial provisioning, coordinated API or runtime changes, or changes outside
-  the allowlist. Plan migrations and recovery separately. Replacing the server
+  the web-only policy. Plan migrations and recovery separately. Replacing the server
   can interrupt in-memory matches. A refused web release never switches scope
   automatically. Investigate drift before retrying.
 
@@ -32,6 +34,50 @@ Both paths materialize exact sources, use short-lived OIDC credentials,
 verify five licensed cues against the public size and SHA-256 lock, and
 compare each pushed build digest to Artifact Registry. The workflow rechecks
 protected main and its passing push CI before changing services.
+
+### Reviewing Learn and public Practice changes
+
+After web main CI passes, put the tested web SHA in `stack.lock.json` on an
+integration branch. Use the full **serving web SHA** as the starting point.
+A skipped pin or traffic rollback can make it different from the previous
+lock. Run this read-only comparison from the integration root.
+
+```sh
+python3 deploy/web_review.py --draft "$SERVING_WEB_SHA"
+```
+
+The command fetches the two public Git trees into a temporary directory.
+A presentation-only result needs no record. If it prints JSON, inspect
+the entire web diff, including the ordinary presentation files. Copy the
+draft to `deploy/web-review.json`, replacing the prior record. Fill in
+`reason` with the evidence for compatibility. Commit the record with the
+pin through the normal signed, protected PR process. Run `make check`,
+`make verify` and the usual stack smoke tests. For this path, use the
+[authorized handoff](#authorized-web-handoff) only after that PR merges,
+with the new integration SHA and the already pinned web SHA.
+
+Reviewers must check the behavior of the exact revisions. The guard checks
+paths and packaging, and cannot establish TypeScript semantics.
+
+- Keep Learn grading and private hand matching in the browser. Check that
+  chart requests disclose only public history and published source hashes.
+- The only reviewable route and server helper are the Practice v2 GET
+  and `src/server/practice-grid.ts`. Verify bounded, read-only lookups of
+  pinned public data. Reject writes, new methods, arbitrary paths, session
+  access, authentication changes and private data flows.
+- Check pin provenance, digest verification and the packer's inputs and
+  outputs. The Dockerfile comparison allows only named chart input copies,
+  grid directory creation and the Practice grid copy. Ignore files may only
+  append a Practice output exclusion. Changes to runtime settings, dependency
+  manifests, other routes, persistence, deployment or unknown files stop here.
+
+`make verify` checks a record targeting the locked web commit against the
+actual public diff. Production independently uses the serving pin, the locked
+target and the record from the protected integration commit. Both SHAs and
+the sorted list of every additional path must match exactly. A missing, stale
+or incomplete record cannot authorize extra paths. Later presentation-only
+pins can leave an old record in place. A record never authorizes a dispatch
+or bypasses the serving, continuity or rollback checks.
 
 ### Web-only continuity
 

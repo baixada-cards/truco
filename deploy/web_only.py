@@ -12,6 +12,11 @@ import re
 import subprocess
 import sys
 
+if __package__:
+    from . import web_review
+else:
+    import web_review
+
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"sha256:[0-9a-f]{64}"
 
@@ -57,121 +62,17 @@ def compatible(old, current):
     return previous
 
 
-# The extra files in web PR 123 are client analysis, its test and an offline
-# audit tool. Limit this review to the specific transition from PR 122.
-LEARN_RELEASE = ("00bc023d2bc09f5b4c89da07452e341fecf2bb62",
-                 "9b680ab9766e390174b928c0f609f226537e1959")
-LEARN_FILES = frozenset({"scripts/audit-learn.mjs", "src/lib/learn.ts",
-                         "src/lib/study-link.test.ts", "src/lib/use-learn.ts"})
-
-# Web PRs 125–127 change the opening canvas, grading, rival selection and
-# browser history. The session client passes Practice to local recording only.
-PRACTICE_RELEASE = ("3074eddab641b63262b54189a1fffec113e8efac",
-                    "ea125e055191f6b7ea7d7980787ddc861a4a0eef")
-PRACTICE_FILES = frozenset({
-    "src/arrival/player.js",
-    "src/lib/learn.ts",
-    "src/lib/learn.worker.ts",
-    "src/lib/live-bot-selection.test.ts",
-    "src/lib/live-bot-selection.ts",
-    "src/lib/live-game-status.ts",
-    "src/lib/live-match-setup-preferences.ts",
-    "src/lib/live-recent-match.test.ts",
-    "src/lib/live-recent-match.ts",
-    "src/lib/offline-store.ts",
-    "src/lib/scorebook.test.ts",
-    "src/lib/scorebook.ts",
-    "src/lib/session-api.ts",
-    "src/lib/study-link.test.ts",
-    "src/lib/use-learn.ts",
-    "src/lib/use-live-shortcuts.ts",
-    "src/lib/use-rival-name.ts",
-})
-
-
-# Web PR 128 packages pinned public Study positions in the web image and
-# adds optional local Scorebook data. No server, session or API changes.
-COMPACT_PRACTICE_RELEASE = ("ea125e055191f6b7ea7d7980787ddc861a4a0eef",
-                            "b489c8855b6c742b8a30cca755d595a6146c17bd")
-COMPACT_PRACTICE_FILES = frozenset({
-    ".dockerignore",
-    ".gitignore",
-    "Dockerfile",
-    "next.config.mjs",
-    "package.json",
-    "scripts/pack-practice.mjs",
-    "src/lib/offline-store.ts",
-    "src/lib/practice-page.test.ts",
-    "src/lib/practice-page.ts",
-    "src/lib/practice-review.ts",
-    "src/lib/practice-source.ts",
-    "src/lib/scorebook.ts",
-    "src/lib/use-learn.ts",
-})
-
-
-# Web PR 129 adds a read-only lookup of pinned public Study positions.
-# Its build and routing changes apply only to this reviewed web transition.
-PRACTICE_GRID_RELEASE = ("b489c8855b6c742b8a30cca755d595a6146c17bd",
-                         "c7aaad9e9ab22d125f9231513ba176f30ae5e9fd")
-PRACTICE_GRID_FILES = frozenset({
-    ".dockerignore",
-    ".gitignore",
-    "Dockerfile",
-    "app/practice/v2/[source]/[key]/route.ts",
-    "scripts/pack-practice.mjs",
-    "scripts/pin-practice.mjs",
-    "src/lib/learn.ts",
-    "src/lib/practice-page.test.ts",
-    "src/lib/practice-page.ts",
-    "src/lib/practice-pins.ts",
-    "src/lib/use-learn.ts",
-    "src/server/practice-grid.ts",
-})
-
-
-def check_paths(paths, *, transition=None):
-    # Restrict automatic eligibility to presentation, tests and documentation.
-    # Unknown files, BFF, persistence, worker, build and migration changes stop here.
-    allowed = re.compile(
-        r"(?:src/(?:components/.*|arrival/.*|LiveGame|ScorebookReplay|LocalHistory)\.(?:tsx|css|module\.css)"
-        r"|src/(?:StudyLab|StudyTableView)\.tsx|src/lib/study-data(?:\.test)?\.ts"
-        r"|src/[^/]+\.css|messages/[^/]+\.json|public/.*\.(?:png|webp|jpg|avif|woff2|svg|m4a|wav)"
-        r"|[^/]+\.md)"
-    )
-    for path in paths:
-        if transition == LEARN_RELEASE and path in LEARN_FILES:
-            continue
-        if transition == PRACTICE_RELEASE and path in PRACTICE_FILES:
-            continue
-        if transition == COMPACT_PRACTICE_RELEASE and path in COMPACT_PRACTICE_FILES:
-            continue
-        if transition == PRACTICE_GRID_RELEASE and path in PRACTICE_GRID_FILES:
-            continue
-        # .github is excluded from the web Docker build context.
-        if path in {".github/workflows/ci.yml", ".github/ci/evidence.py", ".github/ci/test_evidence.py"}:
-            continue
-        if path.startswith(("tests/", "docs/")):
-            continue
-        require(allowed.fullmatch(path) and not re.search(
-            r"migrat|schema|checkpoint|session|storage|service.worker", path, re.I
-        ), "web changes outside presentation scope")
-
-
 def verify_source(previous, current):
-    require(previous != current, "web revision already serving")
+    web_review.check_pins(previous, current)
     web = ("git", "-C", ".components/web")
     require(command(*web, "rev-parse", "HEAD") == current, "unexpected web checkout")
     # Materialization uses a shallow fetch. Resolve both exact public trees.
     command(*web, "fetch", "--no-tags", "--depth=1", "origin", previous)
-    names = subprocess.check_output(
-        [*web, "diff", "--no-renames", "--name-only", "-z", previous, current],
-        text=True, timeout=45,
-    )
-    paths = names.rstrip("\0").split("\0") if names else []
-    check_paths(paths, transition=(previous, current))
-    require(any(path.startswith(("src/", "public/", "messages/")) for path in paths),
-            "no presentation changes to release")
+    paths = web_review.inspect_diff(".components/web", previous, current)
+    if paths:
+        # Only the protected integration commit can supply the review.
+        text = command("git", "show", f"{os.environ['DEPLOY_SHA']}:{web_review.RECORD}")
+        web_review.check_review(web_review.parse_review(text), previous, current, paths)
 
 
 def check_annotations(meta, *, service, server):
