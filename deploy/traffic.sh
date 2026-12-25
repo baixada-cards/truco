@@ -40,11 +40,15 @@ promote_revision() {
   for attempt in {1..20}; do
     ready="$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT_ID" \
       --region "$GCP_REGION" --format=json |
-      jq -er --arg image "$image" --arg service "$service" --arg revision "$revision" '
+      jq -er --arg image "$image" --arg service "$service" --arg revision "$revision" --arg server "$SERVER_SERVICE" '
         if .metadata.name != $revision or
            .metadata.labels["serving.knative.dev/service"] != $service or
            .spec.containers[0].image != $image
         then error("Unexpected revision, service or image")
+        elif $service == $server and
+          ([.spec.containers[0].env[]? | select(.name == "TRUCO_CHECKPOINT_KEY")] !=
+           [{name:"TRUCO_CHECKPOINT_KEY", valueFrom:{secretKeyRef:{name:"truco-checkpoint-key", key:"1"}}}])
+        then error("Unexpected checkpoint secret reference")
         else ([.status.conditions[]? | select(.type == "Ready") | .status][0] // "Unknown")
         end')"
     if [[ "$ready" == True ]]; then break; fi

@@ -38,6 +38,13 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("roles/run.invoker", self.workflow)
         self.assertIn("TRUCO_ENGINE_SERVICE_AUDIENCE", self.workflow)
 
+    def test_checkpoint_key_is_pinned_and_server_only(self) -> None:
+        server, web = self.workflow.split('gcloud run deploy "$WEB_SERVICE"')
+        self.assertIn("--set-secrets OPENROUTER_API_KEY=truco-openrouter-api-key:latest,"
+                      "TRUCO_CHECKPOINT_KEY=truco-checkpoint-key:1 ", server)
+        self.assertNotIn("TRUCO_CHECKPOINT_KEY", web)
+        self.assertIn("--set-secrets TRUCO_ANON_COOKIE_SECRET=truco-anonymous-cookie-secret:latest", web)
+
     def test_workflow_mounts_solver_policy_read_only_and_smokes_it(self) -> None:
         self.assertIn("--execution-environment gen2", self.workflow)
         self.assertIn("type=cloud-storage", self.workflow)

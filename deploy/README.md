@@ -104,11 +104,28 @@ the main menu, reload and choose Resume. Check that the match URL and the two
 remaining cards match the saved position. In Scorebook, open the replay,
 advance one step and resume the same game.
 
-Hosted matches use server memory. The Solution can also recover an unfinished
-game from a checkpoint in the same browser after an idle timeout. Recovery
-after instance replacement requires a stable checkpoint key across processes.
-The server defaults to a process-local key. A successful reload while the
-original instance is running only verifies live session recovery.
+## Hosted recovery and first cutover
+
+Before the first full-stack rollout, provision the dedicated checkpoint secret
+and grant the server runtime access through private operations. Version 1 must
+contain 32 random bytes in unpadded base64url without a trailing newline. Keep
+the existing web cookie secret unchanged. The full-stack workflow pins
+`TRUCO_CHECKPOINT_KEY` on the server, checks the revision reference before
+promotion and requires an opaque checkpoint in the seeded solver smoke.
+Web-only releases require this same reference on the serving server, so
+complete the full-stack cutover first.
+
+Allow players to finish before the first switch. The new key cannot open
+older process-local saves. Rolling back to an unkeyed revision also loses
+recovery. Keep the version enabled across subsequent deployments and
+rollbacks. Changing either the checkpoint or cookie key invalidates saves.
+
+In staging, play a card in The Solution or Practice, wait for the updated
+browser save, replace the server process, and reload with the original
+browser profile. Compare the match ID, score, remaining cards and legal
+actions. A reload against warm memory alone cannot prove recovery. Keep
+tokens and cookies out of logs. A move whose response never reached
+browser storage can be lost. Other hosted bots still use memory only.
 
 ## Traffic and rollback
 
