@@ -1,0 +1,19 @@
+{
+  "previous": "b489c8855b6c742b8a30cca755d595a6146c17bd",
+  "current": "c7aaad9e9ab22d125f9231513ba176f30ae5e9fd",
+  "paths": [
+    ".dockerignore",
+    ".gitignore",
+    "Dockerfile",
+    "app/practice/v2/[source]/[key]/route.ts",
+    "scripts/pack-practice.mjs",
+    "scripts/pin-practice.mjs",
+    "src/lib/learn.ts",
+    "src/lib/practice-page.test.ts",
+    "src/lib/practice-page.ts",
+    "src/lib/practice-pins.ts",
+    "src/lib/use-learn.ts",
+    "src/server/practice-grid.ts"
+  ],
+  "reason": "Web PR 129 packs pinned public charts. GET reads bounded entries by published hash and public history. Private hand matching stays in the browser. Session, API, authentication and runtime contracts are unchanged."
+}

@@ -6,6 +6,7 @@ check:
 
 verify:
 	python3 scripts/verify_public_stack.py
+	python3 deploy/web_review.py
 
 materialize:
 	python3 scripts/materialize.py
