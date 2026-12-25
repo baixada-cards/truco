@@ -40,13 +40,14 @@ class Timing(unittest.TestCase):
         paths = [".github/workflows/ci.yml", ".github/ci/evidence.py", ".github/ci/test_evidence.py",
                  "README.md"]
         def verify():
+            raw = b"".join(b":100644 100644 abc1234 def1234 M\0" + path.encode() + b"\0" for path in paths)
             with patch.object(web_only, "command", return_value="b"*40), \
-                    patch.object(web_only.subprocess, "check_output", return_value="\0".join(paths)+"\0"):
+                    patch.object(web_only.subprocess, "check_output", return_value=raw):
                 web_only.verify_source("a"*40, "b"*40)
         with self.assertRaisesRegex(ValueError, "no presentation"):
             verify()
         paths.append("src/LiveGame.tsx")
         verify()
         paths.append("src/server/contract.ts")
-        with self.assertRaisesRegex(ValueError, "outside presentation"):
+        with self.assertRaisesRegex(ValueError, "outside web-only"):
             verify()
