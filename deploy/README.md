@@ -100,6 +100,12 @@ Independent instance loss or session expiry can still end a game.
 The licensed cues exist only in the web image and the ephemeral build
 workspace. They are never committed, cached, or uploaded as Actions artifacts.
 
+## Browser Vega release
+
+The web image pins a public Study directory and the full SHA-256 of its catalog. Advance both build arguments together only after checking every object and confirming anonymous byte ranges with the game origin. The web build verifies the catalog, opening data and ordinary and eleven-point reads before push. Do not put private storage paths or access credentials into the browser build.
+
+New Vega games, Practice and the Lab share this inventory. Existing hosted games still need their original service. Keep the existing Study manifest, solver mount and checkpoint key. After promotion check a new local match, one Practice decision and a matching Lab view. If these fail, restore traffic to the previous working revisions. Retain old immutable assets for rollback and saved hands. To disable browser Vega on a subsequent build, remove both Vega arguments together.
+
 ## Solver policy release
 
 The server plays its solved-strategy opponent from TPB1 policy tables that are

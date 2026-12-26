@@ -226,6 +226,8 @@ jobs:
             --platform linux/amd64 \
             --build-arg NEXT_PUBLIC_SHOW_DEV_CONTROLS=false \
             --build-arg NEXT_PUBLIC_STUDY_LAB_LINKS=true \
+            --build-arg NEXT_PUBLIC_VEGA_URL=https://storage.googleapis.com/truco-study-artifacts/releases/vega-v2-ccb3974f816f6c60 \
+            --build-arg NEXT_PUBLIC_VEGA_SHA256=ccb3974f816f6c609b4b2088caf9a279711911e7db00df8a0c474d0295054eab \
             --build-arg NEXT_PUBLIC_STUDY_MANIFEST_URL=https://storage.googleapis.com/truco-study-artifacts/releases/20260717-full-225-v1/manifest.json \
             --metadata-file "$RUNNER_TEMP/web-build.json" --push \
             --tag "$web_tag" \
