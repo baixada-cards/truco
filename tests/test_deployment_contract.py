@@ -38,6 +38,15 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertIn("roles/run.invoker", self.workflow)
         self.assertIn("TRUCO_ENGINE_SERVICE_AUDIENCE", self.workflow)
 
+    def test_browser_vega_uses_one_pinned_public_catalog(self):
+        import re
+        pins = re.findall(r'--build-arg NEXT_PUBLIC_VEGA_SHA256=([a-f0-9]{64}) ', self.workflow)
+        self.assertEqual(len(pins), 1)
+        urls = re.findall(r'--build-arg NEXT_PUBLIC_VEGA_URL=(\S+) ', self.workflow)
+        self.assertEqual(urls, [
+            'https://storage.googleapis.com/truco-study-artifacts/releases/vega-v2-' + pins[0][:16]
+        ])
+
     def test_checkpoint_key_is_pinned_and_server_only(self) -> None:
         server, web = self.workflow.split('gcloud run deploy "$WEB_SERVICE"')
         self.assertIn("--set-secrets OPENROUTER_API_KEY=truco-openrouter-api-key:latest,"
