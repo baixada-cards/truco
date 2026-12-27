@@ -90,6 +90,7 @@ jobs:
       GCP_ARTIFACT_REPOSITORY: containers
       SERVER_SERVICE: truco-server
       WEB_SERVICE: truco-web
+      STUDY_OPENING_LOCKS_SHA256: "80969972b3cb87effefac557f4fa089067083e8d78e2691bf622e252e592dcc4"
       # Immutable solver bot-policy release mounted read-only into the server.
       # Bump only after the release prefix is fully published and verified.
       SOLVER_POLICY_RELEASE: 20260915-full-225-v1
@@ -225,6 +226,8 @@ jobs:
           docker buildx build \
             --platform linux/amd64 \
             --build-arg NEXT_PUBLIC_SHOW_DEV_CONTROLS=false \
+            --build-arg STUDY_OPENING_LOCKS_URL=https://storage.googleapis.com/truco-study-artifacts/releases/locks-0-0-six-v2-80969972b3cb87ef \
+            --build-arg STUDY_OPENING_LOCKS_SHA256="$STUDY_OPENING_LOCKS_SHA256" \
             --build-arg NEXT_PUBLIC_STUDY_LAB_LINKS=true \
             --build-arg NEXT_PUBLIC_VEGA_URL=https://storage.googleapis.com/truco-study-artifacts/releases/vega-v2-ccb3974f816f6c60 \
             --build-arg NEXT_PUBLIC_VEGA_SHA256=ccb3974f816f6c609b4b2088caf9a279711911e7db00df8a0c474d0295054eab \
@@ -408,6 +411,7 @@ jobs:
           done
 
           node scripts/smoke_web_assets.mjs "$web_url"
+          node scripts/smoke_node_locks.mjs "$web_url" "$STUDY_OPENING_LOCKS_SHA256"
 
           for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error --max-time 15 \

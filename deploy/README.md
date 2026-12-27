@@ -100,6 +100,29 @@ Independent instance loss or session expiry can still end a game.
 The licensed cues exist only in the web image and the ephemeral build
 workspace. They are never committed, cached, or uploaded as Actions artifacts.
 
+## Desktop node locking
+
+The web image includes the downloadable 0–0 Study release. The dedicated
+lab page requires cross-origin isolation. The image build downloads only the
+files listed by the manifest and checks the full SHA-256 of each file.
+The release is independent of the private server policy. Never add source
+tables, training inputs or credentials to this public inventory.
+
+Advance the Study URL and `STUDY_OPENING_LOCKS_SHA256` together only after
+verifying the new inventory anonymously with the pinned web staging script.
+The directory suffix is the first 16 hexadecimal digits of the manifest digest.
+The first rollout needs the full-stack scope because it adds an API and
+runtime packaging. Plan for an interruption to hosted matches.
+
+After promotion the workflow checks isolation, the pinned manifest, executable
+assets, catalog and Brotli delivery. A failed check invokes the existing traffic
+rollback. Keep the previous revisions and immutable bundles available. For
+manual verification, open the desktop lab in a fresh profile, follow a raise,
+edit both seats and confirm that the global and worst local gaps are displayed.
+Disconnect after setup and verify that a missed solve can refine offline.
+To disable this feature in a later build, remove both build arguments, the
+digest setting and the matching smoke step together, updating the contract tests.
+
 ## Browser Vega release
 
 The web image pins a public Study directory and the full SHA-256 of its catalog. Advance both build arguments together only after checking every object and confirming anonymous byte ranges with the game origin. The web build verifies the catalog, opening data and ordinary and eleven-point reads before push. Do not put private storage paths or access credentials into the browser build.

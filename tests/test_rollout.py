@@ -116,6 +116,12 @@ gcloud() {
   esac
 }
 node() {
+  if [[ "$1" == scripts/smoke_node_locks.mjs ]]; then
+    [[ "$2" == https://web.invalid && "$3" == test-pin ]] || return 83
+    echo locks >> "$RUNNER_TEMP/log"
+    [[ "$SCENARIO" != failed-locks ]]
+    return
+  fi
   [[ "$1" == scripts/smoke_web_assets.mjs && "$2" == https://web.invalid ]] || return 83
   echo assets >> "$RUNNER_TEMP/log"
   [[ "$SCENARIO" != failed-assets ]]
@@ -178,7 +184,7 @@ class RolloutTests(unittest.TestCase):
                 env=dict(
                     SCENARIO=scenario, RUNNER_TEMP=directory, RELEASE_SCOPE=scope,
                     GITHUB_STEP_SUMMARY=f"{directory}/summary", DEPLOY_SHA="test",
-                    SERVER_SERVICE="server", WEB_SERVICE="web",
+                    SERVER_SERVICE="server", WEB_SERVICE="web", STUDY_OPENING_LOCKS_SHA256="test-pin",
                     SERVER_IMAGE="server-image", WEB_IMAGE="web-image",
                     GCP_PROJECT_ID="example", GCP_REGION="example",
                     SOLVER_POLICY_MOUNT="/example", SOLVER_POLICY_BUCKET="example",
@@ -205,6 +211,10 @@ class RolloutTests(unittest.TestCase):
                     self.assertLess(calls.index(f"promote {service}"), calls.index("smoke"))
                 self.assertLess(calls.index("promote server"), calls.index("deploy web"))
                 self.assertEqual(calls.count("smoke"), 11)
+
+    def test_failed_node_lock_delivery_rolls_back_both_services(self):
+        calls, _ = self.run_step("failed-locks")
+        self.assertEqual(calls[-3:], ["locks", "restore web", "restore server"])
 
     def test_failed_parallel_assets_roll_back_both_services(self):
         calls, _ = self.run_step("failed-assets")
@@ -273,7 +283,7 @@ class RolloutTests(unittest.TestCase):
 
     def test_web_only_rolls_back_only_web_on_failure(self):
         for scenario in ("drift-candidate", "drift-after", "wrong-image", "not-ready",
-                         "lost-session", "wrong-state", "failed-assets", "failed-smoke",
+                         "lost-session", "wrong-state", "failed-assets", "failed-locks", "failed-smoke",
                          "stale-read", "no-change", "failed-rollback", "stale-rollback"):
             with self.subTest(scenario=scenario):
                 calls, stderr = self.run_step(scenario, scope="web-only")
