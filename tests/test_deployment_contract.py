@@ -47,6 +47,18 @@ class DeploymentContractTests(unittest.TestCase):
             'https://storage.googleapis.com/truco-study-artifacts/releases/vega-v2-' + pins[0][:16]
         ])
 
+    def test_node_locks_use_the_same_pin_for_packaging_and_rollout(self):
+        import re
+        pins = re.findall(r'STUDY_OPENING_LOCKS_SHA256: "([a-f0-9]{64})"', self.workflow)
+        self.assertEqual(len(pins), 1)
+        urls = re.findall(r'--build-arg STUDY_OPENING_LOCKS_URL=(\S+) ', self.workflow)
+        self.assertEqual(urls, [
+            'https://storage.googleapis.com/truco-study-artifacts/releases/locks-0-0-six-v2-' + pins[0][:16]
+        ])
+        self.assertIn('--build-arg STUDY_OPENING_LOCKS_SHA256="$STUDY_OPENING_LOCKS_SHA256"', self.workflow)
+        rollout = self.workflow.split('trap rollback EXIT', 1)[1].split('trap - EXIT', 1)[0]
+        self.assertIn('node scripts/smoke_node_locks.mjs "$web_url" "$STUDY_OPENING_LOCKS_SHA256"', rollout)
+
     def test_checkpoint_key_is_pinned_and_server_only(self) -> None:
         server, web = self.workflow.split('gcloud run deploy "$WEB_SERVICE"')
         self.assertIn("--set-secrets OPENROUTER_API_KEY=truco-openrouter-api-key:latest,"

@@ -233,7 +233,7 @@ gcloud() {
                 result = subprocess.run(
                     ["bash", "-c", fakes + step], cwd=ROOT,
                     env=dict(ENV, RELEASE_SCOPE=scope, RUNNER_TEMP=temp, GITHUB_ENV=temp+"/env",
-                             SERVER_IMAGE=IMAGE, DIGEST=DIGEST,
+                             SERVER_IMAGE=IMAGE, DIGEST=DIGEST, STUDY_OPENING_LOCKS_SHA256="test-pin",
                              REGISTRY_DIGEST="sha256:"+"f"*64 if race else DIGEST),
                     capture_output=True, text=True, timeout=10,
                 )
