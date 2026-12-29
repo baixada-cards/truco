@@ -229,8 +229,8 @@ jobs:
             --build-arg STUDY_OPENING_LOCKS_URL=https://storage.googleapis.com/truco-study-artifacts/releases/locks-0-0-six-v2-80969972b3cb87ef \
             --build-arg STUDY_OPENING_LOCKS_SHA256="$STUDY_OPENING_LOCKS_SHA256" \
             --build-arg NEXT_PUBLIC_STUDY_LAB_LINKS=true \
-            --build-arg NEXT_PUBLIC_VEGA_URL=https://storage.googleapis.com/truco-study-artifacts/releases/vega-v2-ccb3974f816f6c60 \
-            --build-arg NEXT_PUBLIC_VEGA_SHA256=ccb3974f816f6c609b4b2088caf9a279711911e7db00df8a0c474d0295054eab \
+            --build-arg NEXT_PUBLIC_VEGA_URL=https://storage.googleapis.com/truco-study-artifacts/releases/vega-v3-29bea4f985c348c0 \
+            --build-arg NEXT_PUBLIC_VEGA_SHA256=29bea4f985c348c0f28df2c3981f57e26daf5e864af7f993724b497dc9834fc4 \
             --build-arg NEXT_PUBLIC_STUDY_MANIFEST_URL=https://storage.googleapis.com/truco-study-artifacts/releases/20260717-full-225-v1/manifest.json \
             --metadata-file "$RUNNER_TEMP/web-build.json" --push \
             --tag "$web_tag" \
