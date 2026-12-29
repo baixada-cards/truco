@@ -44,7 +44,7 @@ class DeploymentContractTests(unittest.TestCase):
         self.assertEqual(len(pins), 1)
         urls = re.findall(r'--build-arg NEXT_PUBLIC_VEGA_URL=(\S+) ', self.workflow)
         self.assertEqual(urls, [
-            'https://storage.googleapis.com/truco-study-artifacts/releases/vega-v2-' + pins[0][:16]
+            'https://storage.googleapis.com/truco-study-artifacts/releases/vega-v3-' + pins[0][:16]
         ])
 
     def test_node_locks_use_the_same_pin_for_packaging_and_rollout(self):
